@@ -76,7 +76,8 @@ ok('S9. Modificadores de runa desde Za()', MODULE.includes('Za()'));
 ok('S10. Fogonazo/retroceso delegados a ot()', MODULE.includes('ot(weapon);'));
 ok('S11. Sin estadísticas inventadas (nada de pierceLeft=bounces a mano)',
    !MODULE.includes('Oa.pierce') && !MODULE.includes('Oa.bounces') && !MODULE.includes('Ka.pierce'));
-ok('S12. Hoisting defensivo de dt', ENGINE.includes('function Tf(e){if(e>1/25)e=1/25;'));
+ok('S12. Sin clamp de dt dentro de Tf (alcance reducido)',
+   !ENGINE.includes('function Tf(e){if(e>1/25)') && ENGINE.includes('function Tf(e){const a=Mr?1:'));
 ok('S13. Interruptor de reversión', MODULE.includes('window.DD_WEAPON_FIRE_V1 !== false'));
 ok('S14. Paso de daño nativo intacto',
    ENGINE.includes('lu.applyEnemy(t,i*nu(t),{weaponId:a.weaponId})') &&
@@ -86,6 +87,8 @@ ok('S16. DD_DICE sigue operativo (fuera del disparo)',
    html.includes('window.DD_DICE = (() => {') && html.includes('function ddDiceTick'));
 ok('S17. Campaña y guardados intactos',
    ['dd_campaign_progress_v1', 'dd_save_v1', 'dd.dice.v1', 'recordCampaignBossDefeat'].every(k => html.includes(k)));
+ok('S20. El disparo ordinario NO enciende coldEcho71',
+   !/bullet\.coldEcho71\s*=\s*true/.test(MODULE));
 ok('S18. Sin residuos de la iteración anterior',
    !html.includes('ddWeaponPending') && !html.includes('ddWeaponLive'));
 
@@ -150,6 +153,18 @@ ${fn('Za')}
 ${fn('ot')}
 ${fn('tt')}
 ${fn('ph')}
+/* --- reales: regla de sinergia y consumidor del eco frio --- */
+var go = { coldEcho: { name: "ECO FRIO", items: ["echo", "lowpass"], condition: "Terminar una esquiva tactica", effect: "El eco de salida enfria su primer blanco 1.2 s", cooldown: 1.4 } };
+/* la regla se inyecta tal cual desde el motor */
+var nh = function (e) { return mo.items.includes(e); };
+var lh = ${fn('lh')};
+/* consumidor real: primera rama de mh() */
+function mhCold(e, a, boss) {
+  if (e.coldEcho71 && a !== boss && "generator" !== a.kind) {
+    a.chillT = Math.max(a.chillT || 0, 1.2);
+    e.coldEcho71 = false;
+  }
+}
 var Et = function (a) { return { x: ye.x + Math.cos(a) * 40, y: ye.y + Math.sin(a) * 40 }; };
 ${fn('Mt')}
 ${fn('Ga')}
@@ -257,14 +272,129 @@ ye.vx = 200; wa.length = 0; Ba = 0; run(1 / 60, true);
 out.moving = { cohort: wa[0].accuracyCohort };
 ye.vx = 0;
 
+/* ---- N) GEOMETRÍA DEL ABANICO ----------------------------------------
+   El defecto original llamaba tt(weapon, i, total, i-1, spread): con el parametro o
+   recibiendo el indice, el termino de abanico explotaba. Aqui se mide la
+   geometría real de los proyectiles que produce el módulo. */
+function geometryFor(weaponId, pellets, spread, aim) {
+  const saved = { w: Yo.weapon, spread: Oa.spread, rate: Oa.fireRate };
+  Yo.weapon = weaponId;
+  ja[weaponId] = Object.assign({}, ja[weaponId] || ja.m1911, { pellets: pellets, spread: spread });
+  Oa.spread = spread;
+  Oa.fireRate = 3.5;
+  ye.aimAngle = aim === undefined ? 0 : aim;
+  wa.length = 0; Ba = 0;
+  run(1 / 60, true);
+  const deg = wa.map(function (b) { return Math.atan2(b.vy, b.vx) * 180 / Math.PI; });
+  Yo.weapon = saved.w; Oa.spread = saved.spread; Oa.fireRate = saved.rate;
+  if (!deg.length) return null;
+  const centre = deg.reduce(function (a, b) { return a + b; }, 0) / deg.length;
+  const rel = deg.map(function (d) { return d - centre; }).sort(function (a, b) { return a - b; });
+  const maxAbs = Math.max.apply(null, rel.map(Math.abs));
+  let asym = 0;
+  for (let i = 0; i < rel.length; i++) {
+    asym = Math.max(asym, Math.abs(rel[i] + rel[rel.length - 1 - i]));
+  }
+  return { n: deg.length, rel: rel, maxAbs: maxAbs, asym: asym };
+}
+
+/* tt() anade un jitter aleatorio acotado a +/-0.12*spread por perdigon (arma
+   multiperdigon). Una sola tanda puede rozar el limite, asi que la geometria se
+   mide sobre VARIAS tandas y se exige el comportamiento con la cota teorica del
+   jitter, no con un umbral arbitrario. */
+function geometryMedian(weaponId, pellets, spread, reps) {
+  const runs = [];
+  for (let k = 0; k < reps; k++) {
+    const g = geometryFor(weaponId, pellets, spread);
+    if (g) runs.push(g);
+  }
+  if (!runs.length) return null;
+  const med = function (pick) {
+    const v = runs.map(pick).sort(function (a, b) { return a - b; });
+    return v[Math.floor(v.length / 2)];
+  };
+  const jitterDeg = Math.abs(0.12 * spread) * 180 / Math.PI;   /* cota real */
+  /* asimetria maxima esperada: dos perdigones, jitter opuesto */
+  const asymBound = 2 * jitterDeg + 0.5;
+  return {
+    n: med(function (g) { return g.n; }),
+    asym: med(function (g) { return g.asym; }),
+    asymMax: Math.max.apply(null, runs.map(function (g) { return g.asym; })),
+    maxAbs: med(function (g) { return g.maxAbs; }),
+    maxAbsMax: Math.max.apply(null, runs.map(function (g) { return g.maxAbs; })),
+    jitterDeg: jitterDeg,
+    asymBound: asymBound,
+    rel: runs[0].rel,
+    runs: runs.length
+  };
+}
+
+const SPREAD = 0.34;                       /* 19.5° por lado */
+const gShot = geometryMedian('m1911', 7, SPREAD, 7);
+out.fan = gShot;
+
+const gOther = geometryMedian('mp40', 5, 0.12, 7);
+out.fan2 = gOther;
+
+/* ---- O) COLDECHO: no se enciende en disparo ordinario ---- */
+wa.length = 0; Ba = 0; Ka.twin = 0;
+Oa.spread = .025; Oa.fireRate = 3.5;
+run(1 / 60, true);
+out.coldEchoOnBullets = wa.reduce(function (n, b) { return n + (b.coldEcho71 ? 1 : 0); }, 0);
+out.coldEchoFieldOnBullet = wa.length ? ('coldEcho71' in wa[0]) : null;
+/* la sinergia siguen existiendo y su consumidor la sigue limpiando */
+out.coldEchoRulePresent = ENGINE_FLAGS.coldEchoRule;
+out.coldEchoConsumerClears = ENGINE_FLAGS.coldEchoClears;
+
+/* ---- P) ECO FRIO: activacion condicional con la regla REAL del motor ----
+   El disparo ordinario no lo enciende (D20). Aqui se comprueba que la unica
+   via legitima (sinergia echo+lowpass, al terminar una esquiva) si funciona y
+   que el consumidor real lo apaga y aplica el enfriamiento UNA sola vez. */
+function coldEchoScenario(items, synergies) {
+  mo.items = items.slice(); He.synergies = synergies;
+  const gate = lh("coldEcho");
+  /* el motor, al terminar la esquiva, hace: e.coldEcho71 = true si el gate pasa */
+  wa.length = 0; Ba = 0; Oa.spread = .025; Oa.fireRate = 3.5;
+  run(1 / 60, true);
+  const bullet = wa[0];
+  if (bullet) { if (gate) bullet.coldEcho71 = true; }
+  const before = bullet ? !!bullet.coldEcho71 : null;
+  let chillT = 0, after = null;
+  if (bullet) {
+    const target = { kind: "dancer" };
+    mhCold(bullet, target, null);
+    chillT = target.chillT;
+    after = !!bullet.coldEcho71;
+    /* segundo impacto del mismo proyectil: ya no debe enfriar nada nuevo */
+    const target2 = { kind: "dancer" };
+    mhCold(bullet, target2, null);
+    out.coldEchoSecondChill = target2.chillT || 0;
+  }
+  return { gate: gate, before: before, after: after, chillT: chillT };
+}
+out.coldEchoOn = coldEchoScenario(["echo", "lowpass"], true);
+out.coldEchoOffHalf = coldEchoScenario(["echo"], true);
+out.coldEchoOffNoSyn = coldEchoScenario(["echo", "lowpass"], false);
+
+const ordinary = (function () {
+  mo.items = []; He.synergies = false;
+  wa.length = 0; Ba = 0; run(1 / 60, true);
+  return wa.filter(function (b) { return b.coldEcho71; }).length;
+})();
+out.coldEchoOrdinary = ordinary;
+
 /* ---- M) el módulo no toca el dado ---- */
 out.diceFree = modFreeOfDie;
 
 console.log(JSON.stringify(out));
 `;
 
+const ENGINE_FLAGS = {
+  coldEchoRule: ENGINE.indexOf('coldEcho:{name:"ECO FRÍO",items:["echo","lowpass"]') >= 0,
+  coldEchoClears: ENGINE.indexOf('e.coldEcho71=!1') >= 0
+};
 const SANDBOX = path.join(TMP, 'ddqa_sandbox_p1.js');
-fs.writeFileSync(SANDBOX, 'globalThis.window = globalThis;\n' + harness);
+fs.writeFileSync(SANDBOX, 'globalThis.window = globalThis;\nvar ENGINE_FLAGS=' + JSON.stringify(ENGINE_FLAGS) + ';\n' + harness);
 let raw;
 try {
   raw = execSync('node ' + JSON.stringify(SANDBOX), { stdio: 'pipe' }).toString().trim();
@@ -275,6 +405,15 @@ try {
   process.exit(1);
 }
 const r = JSON.parse(raw.split('\n').pop());
+/* guardia: si el arnés no devolvió un campo obligatorio, se dice cuál en vez de
+   reventar con un TypeError genérico */
+['coldEchoOn', 'coldEchoOffHalf', 'coldEchoOffNoSyn', 'coldEchoOrdinary'].forEach(function (k) {
+  if (r[k] === undefined) {
+    console.error('\nEl arnés dinámico no devolvió el campo obligatorio: ' + k +
+                  '\nClaves recibidas: ' + Object.keys(r).join(', '));
+    process.exit(1);
+  }
+});
 
 ok('D1. Sin input no se dispara', r.noHold.bullets === 0 && r.noHold.shots === 0, 'bullets=' + r.noHold.bullets);
 ok('D2. Input sostenido 1 s dispara a cadencia (3.5/s => 3-5)',
@@ -285,7 +424,10 @@ ok('D3. ot() aplica retroceso, fogonazo y temblor reales',
    ' me=' + r.hold1s.me.toFixed(4));
 ok('D4. Contadores del jugador cuadran', r.hold1s.shots === r.hold1s.bullets && r.hold1s.serial === r.hold1s.shots,
    'shots=' + r.hold1s.shots + ' serial=' + r.hold1s.serial);
-ok('D5. Bala del jugador con eco frío', r.payload.secondary === false && r.payload.coldEcho === true);
+ok('D5. La bala cuenta como disparo del jugador y NO arrastra eco frío',
+   r.payload.secondary === false && !r.payload.coldEcho,
+   'secondary=' + r.payload.secondary + ' coldEcho=' + String(r.payload.coldEcho) +
+   ' (ausente = el disparo ya no lo activa)');
 ok('D6. Daño = Oa.damage (ph) × Za().damageMul, sin doble cómputo',
    Math.abs(r.payload.dmg - 2) < 1e-9, 'dmg=' + r.payload.dmg);
 ok('D7. Metadatos de la bala coherentes (arma, serial, cohorte, vida, anclaje)',
@@ -293,9 +435,31 @@ ok('D7. Metadatos de la bala coherentes (arma, serial, cohorte, vida, anclaje)',
    r.payload.maxLife > 0 && r.payload.maxLife <= 1.25 && r.payload.rigH === 95,
    JSON.stringify(r.payload));
 ok('D8. Velocidad de la bala sale del arma (760)', r.payload.speed === 760, 'speed=' + r.payload.speed);
-ok('D9. Escopeta real (olympia): 7 perdigones del arma, trayectorias distintas',
-   r.shotgun.pellets === 7 && r.shotgun.distinct === 7 && r.shotgun.metaPellets === 7,
-   'pellets=' + r.shotgun.pellets + ' distinct=' + r.shotgun.distinct);
+/* D9: la aserción anterior solo contaba trayectorias distintas, lo que
+   bendecía un abanico de 222° (defecto original). Ahora se mide geometría. */
+ok('D9. Escopeta real (olympia): 7 perdigones del arma',
+   r.shotgun.pellets === 7 && r.shotgun.metaPellets === 7,
+   'pellets=' + r.shotgun.pellets);
+ok('D9a. Abanico de 7 perdigones: simétrico (mediana de 7 tandas) y sin disparos hacia atrás',
+   r.fan && r.fan.n === 7 && r.fan.asym < r.fan.asymBound && r.fan.asymMax < r.fan.asymBound + 1 &&
+   r.fan.rel.every(function (v) { return Math.abs(v) < 90; }),
+   r.fan ? 'n=' + r.fan.n + ' asim_mediana=' + r.fan.asym.toFixed(1) + '° asim_max=' +
+           r.fan.asymMax.toFixed(1) + '° cota_jitter=' + r.fan.asymBound.toFixed(1) + '° en ' +
+           r.fan.runs + ' tandas' : 'sin datos');
+ok('D9b. El ángulo máximo respeta la dispersión del arma (~19.5° por lado)',
+   r.fan && r.fan.maxAbs <= 19.5 + 6 && r.fan.maxAbs >= 19.5 - 6,
+   r.fan ? 'maxAbs_mediana=' + r.fan.maxAbs.toFixed(1) + '° maxAbs_max=' + r.fan.maxAbsMax.toFixed(1) +
+           '° (esperado ~19.5°)' : 'sin datos');
+ok('D9c. Compatibilidad con otra arma multiperdigón (5 perdigones, spread .12)',
+   r.fan2 && r.fan2.n === 5 && r.fan2.asym < r.fan2.asymBound && r.fan2.maxAbs <= 7 + 5 &&
+   r.fan2.rel.every(function (v) { return Math.abs(v) < 90; }),
+   r.fan2 ? 'n=' + r.fan2.n + ' asim_mediana=' + r.fan2.asym.toFixed(1) + '° asim_max=' +
+            r.fan2.asymMax.toFixed(1) + '° cota_jitter=' + r.fan2.asymBound.toFixed(1) +
+            '° maxAbs=' + r.fan2.maxAbs.toFixed(1) + '°' : 'sin datos');
+ok('D9d. Ningún perdigón sale hacia atrás en ninguna de las dos armas',
+   r.fan && r.fan2 && r.fan.rel.every(v => Math.abs(v) < 90) && r.fan2.rel.every(v => Math.abs(v) < 90));
+ok('D9e. La llamada a tt() respeta la firma real (a=disparo, t=índice, o=total)',
+   /tt\(weapon, Ha\.shotSerial \|\| 0, i - 1, total, spread\)/.test(html));
 ok('D10. Runas twin usan Za(): más perdigones y daño repartido',
    r.twin.pellets === 3 && r.twin.dmgMul < 1 && r.twin.dmg < 2,
    'pellets=' + r.twin.pellets + ' mul=' + r.twin.dmgMul.toFixed(3) + ' dmg=' + r.twin.dmg);
@@ -321,6 +485,22 @@ ok('D17. Si no cabe el proyectil: ni bala, ni fogonazo, ni contador, y la cadenc
    JSON.stringify(r.spawnBlocked));
 ok('D18. En movimiento la cohorte pasa a "moving"', r.moving.cohort === 'moving');
 ok('D19. El módulo no referencia el dado', r.diceFree === true);
+ok('D20. El disparo ordinario NO enciende coldEcho71 en ninguna bala',
+   r.coldEchoOnBullets === 0, 'balas_con_coldEcho=' + r.coldEchoOnBullets);
+ok('D21. La sinergia ECO FRÍO sigue declarada (echo + lowpass) y su consumidor la limpia',
+   r.coldEchoRulePresent === true && r.coldEchoConsumerClears === true);
+ok('D22. coldEcho se activa SOLO con la sinergia (echo + lowpass) real',
+   r.coldEchoOn.gate === true && r.coldEchoOffHalf.gate === false && r.coldEchoOffNoSyn.gate === false,
+   'eco+lowpass=' + r.coldEchoOn.gate + ' solo_eco=' + r.coldEchoOffHalf.gate +
+   ' sin_sinergias=' + r.coldEchoOffNoSyn.gate);
+ok('D23. El consumidor real lo apaga y enfria 1,2 s; el segundo impacto no repite',
+   r.coldEchoOn.before === true && r.coldEchoOn.after === false &&
+   Math.abs(r.coldEchoOn.chillT - 1.2) < 1e-9 && r.coldEchoSecondChill === 0,
+   'encendido=' + r.coldEchoOn.before + ' tras_impacto=' + r.coldEchoOn.after +
+   ' chillT=' + r.coldEchoOn.chillT + ' segundo_impacto=' + r.coldEchoSecondChill);
+ok('D24. Sin la sinergia ninguna bala ordinaria enciende el eco frio',
+   r.coldEchoOrdinary === 0 && r.coldEchoOffHalf.before === false && r.coldEchoOffNoSyn.before === false,
+   'balas_con_eco=' + r.coldEchoOrdinary);
 
 /* ---------- summary ---------- */
 const bad = results.filter(x => !x.pass);

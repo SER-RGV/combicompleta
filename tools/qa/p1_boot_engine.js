@@ -169,6 +169,7 @@ console.log('__DD_BRIDGE present:', typeof ctx.__DD_BRIDGE);
 
 const B = ctx.__DD_BRIDGE;
 const out = {};
+let causal = null;              /* resultado de la prueba causal (seudocontrol) */
 function t(name, fn) { try { out[name] = fn(); } catch (e) { out[name] = 'ERR ' + String(e.message).slice(0, 110); } }
 if (B) {
   try { B.startRun(); } catch (e) {}
@@ -176,6 +177,19 @@ if (B) {
   const s0 = B.getSnapshot();
   out.boot = { running: s0.running, paused: s0.paused, dead: s0.dead, weapon: s0.weapon,
                hp: s0.hp, credits: s0.credits, enemies: s0.enemies.length };
+
+  /* Cadencia medida sobre el Tf() real, ANTES de que el combate pueda matar
+     al jugador (si muere, testStep deja de ejecutar fotogramas). */
+  try {
+    const c0 = B.getSnapshot().fire.shotsFired;
+    B.testStep({ fire: true }, 180);           /* 3 s a 60 fps */
+    const c1 = B.getSnapshot().fire.shotsFired;
+    out.cadence3s = c1 - c0;
+  } catch (e) { out.cadence3s = null; }
+
+  /* La prueba de daño causal va PRIMERO, con la partida recién iniciada: las
+     fases siguientes combaten hasta el game over y el motor no revive. */
+  try { causal = runCausal(); } catch (e) { causal = { err: String(e.message).slice(0, 80) }; }
 
   /* let waves spawn */
   let last = B.testStep({ fire: false }, 180);
@@ -201,33 +215,6 @@ if (B) {
     const res = { enabled: b.fire.enabled, shotsFiredDelta: b.fire.shotsFired - a.fire.shotsFired };
     ctx.DD_WEAPON_FIRE_V1 = true; return res; });
 
-  /* --- damage / death / rewards: aim at the nearest enemy and hold fire --- */
-  t('killChain', () => {
-    let st = B.getSnapshot();
-    const startEnemies = st.enemies.length;
-    const startCredits = st.credits;
-    let killedSomething = false, sawDamage = false;
-    for (let step = 0; step < 90; step++) {
-      st = B.getSnapshot();
-      const p = st.player;
-      const alive = st.enemies;
-      if (!alive.length) break;
-      let best = alive[0], bd = Infinity;
-      for (const e of alive) {
-        const d = Math.hypot(e.x - p.x, e.y - p.y);
-        if (d < bd) { bd = d; best = e; }
-      }
-      const aim = Math.atan2(best.y - p.y, best.x - p.x);
-      const r = B.testStep({ fire: true, aim }, 6);
-      if (r.enemies.length < alive.length) killedSomething = true;
-      if (r.bullets.length < alive.length + 5) sawDamage = true;
-      if (st.dead) break;
-    }
-    const fin = B.getSnapshot();
-    return { startEnemies, endEnemies: fin.enemies.length, startCredits, endCredits: fin.credits,
-             killedSomething, shotsFired: fin.fire ? fin.fire.shotsFired : null, hpLost: fin.hp < s0.hp };
-  });
-
   /* --- shotgun through the real weapon table --- */
   t('shotgun', () => {
     const eq = B.buyOrEquipWeapon && B.buyOrEquipWeapon('olympia');
@@ -239,6 +226,16 @@ if (B) {
              pelletsSpawned: r.bullets.length, interval: +r.fire.interval.toFixed(4) };
   });
 }
+/* --- lectura de hp/kills del motor para la prueba de daño causal --- */
+function hpProbe() {
+  try {
+    const a = B.getActors ? B.getActors() : null;
+    if (!a) return null;
+    return { enemies: a.enemies.map(function (e) { return { x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp }; }),
+             player: a.player };
+  } catch (e) { return null; }
+}
+
 /* ---------------------------------------------------------------
    Assertions against the real booted engine (__DD_BRIDGE).
    Any failure exits non-zero so this can gate the PR.
@@ -249,6 +246,81 @@ function chk(name, cond, detail) {
   console.log((cond ? 'PASS ' : 'FAIL ') + name + (detail !== undefined ? '  [' + detail + ']' : ''));
 }
 console.log('RESULT ' + JSON.stringify(out));
+
+/* ---------------------------------------------------------------
+   DAÑO CAUSAL: ¿la baja la produce una bala del jugador?
+   Se compara el hp del MISMO enemigo antes/después de dispararle, y se
+   distingue de las bajas que ocurren sin disparar (control).
+   --------------------------------------------------------------- */
+function runCausal() {
+  const out = { hits: 0, killed: 0, controlKills: 0, hpBefore: null, hpAfter: null,
+                placed: false, offset: null, alive: false, attempts: 0,
+                creditsBefore: null, creditsAfter: null, deathDelta: null };
+
+  /* Arena determinista. OJO: `startRun()` NO revive al jugador; por eso esta
+     prueba se ejecuta la primera, con la partida recien iniciada. El motor solo
+     se considera listo si el reloj de `Tf` avanza de verdad y hay enemigos:
+     si no, se informa del fallo en lugar de dar el resultado por bueno. */
+  let ready = false;
+  for (let attempt = 0; attempt < 6 && !ready; attempt++) {
+    out.attempts = attempt + 1;
+    try { B.startRun(); } catch (e) {}
+    try { if (B.setPaused) B.setPaused(false); } catch (e) {}
+    const t0 = B.getActors().time;
+    B.testStep({ fire: false }, 20);
+    const t1 = B.getActors().time;
+    ready = (t1 - t0) > 0.3 && B.getActors().enemies.length > 0;
+  }
+  out.alive = ready;
+  if (!ready) return out;
+
+  const st = hpProbe();
+  if (!st || !st.enemies.length) return out;
+
+  const p0 = st.player;
+  const originY = B.getSnapshot().fire.originY;
+  out.offset = +(originY - p0.y).toFixed(1);
+
+  const idx = 0;
+  out.placed = !!B.debugPlaceEnemy(idx, p0.x + 120, originY);
+  if (!out.placed) return out;
+
+  /* ---- CONTROL: 40 fotogramas sin disparar ---- */
+  const before = hpProbe().enemies[idx];
+  B.testStep({ fire: false }, 40);
+  const afterIdle = hpProbe().enemies[idx];
+  out.controlKills = afterIdle ? 0 : 1;
+  out.hpBefore = before ? before.hp : null;
+
+  /* ---- TRATAMIENTO: recoloca a la altura del arma y dispara a 0 rad ---- */
+  const hit0 = B.getSnapshot().fire.shotsHit;
+  out.creditsBefore = B.getSnapshot().credits;
+  const deaths0 = B.getActors().deaths.length;
+  let alive = true;
+  for (let k = 0; k < 40; k++) {
+    const now = hpProbe();
+    if (!now || !now.enemies[idx]) { alive = false; break; }
+    const oy = B.getSnapshot().fire.originY;
+    out.offset = +(oy - now.player.y).toFixed(1);
+    B.debugPlaceEnemy(idx, now.player.x + 120, oy);
+    B.testStep({ fire: true, aim: 0 }, 1);   /* 1 bala por paso: impacto inequivoco */
+    if (!hpProbe().enemies[idx] || hpProbe().enemies.length < now.enemies.length) {
+      /* fotografia en el mismo fotograma de la baja: 1 impacto -> 1 muerte */
+      alive = false;
+      out.hitsAtKill = B.getSnapshot().fire.shotsHit - hit0;
+      out.deathsAtKill = B.getActors().deaths.length - deaths0;
+      break;
+    }
+  }
+  out.killed = alive ? 0 : 1;
+  const fin = hpProbe();
+  /* Si el enemigo vigilado ya no esta en la lista, murio: hp final 0. */
+  out.hpAfter = out.killed === 1 ? 0 : (fin.enemies[idx] ? fin.enemies[idx].hp : 0);
+  out.hits = B.getSnapshot().fire.shotsHit - hit0;
+  out.creditsAfter = B.getSnapshot().credits;
+  out.deathDelta = B.getActors().deaths.length - deaths0;
+  return out;
+}
 
 chk('B1. El motor arranca y la bridge expone testStep', !!B && typeof B.testStep === 'function');
 chk('B2. Partida en marcha, viva, con arma equipada',
@@ -268,9 +340,35 @@ chk('B7. La bala viaja a la velocidad del arma (760)',
 chk('B8. El interruptor de reversión corta el disparo por completo',
     out.switchOff && out.switchOff.enabled === false && out.switchOff.shotsFiredDelta === 0,
     JSON.stringify(out.switchOff));
-chk('B9. La cadena daño -> muerte -> recompensa funciona con el arma',
-    out.killChain && out.killChain.killedSomething && out.killChain.endCredits > out.killChain.startCredits,
-    'créditos ' + (out.killChain && out.killChain.startCredits) + ' -> ' + (out.killChain && out.killChain.endCredits));
+chk('B12. El motor registra impactos del proyectil del jugador (un.shotsHit)',
+    causal && !causal.err && causal.hits > 0,
+    causal ? ('impactos_registrados=' + causal.hits) : 'sin datos');
+chk('B10. Disparar reduce el hp del enemigo colocado (o lo elimina de un golpe)',
+    causal && !causal.err && causal.placed &&
+    ((causal.hpAfter !== null && causal.hpAfter < causal.hpBefore) || causal.killed === 1),
+    causal ? ('hp ' + causal.hpBefore + ' -> ' + causal.hpAfter + ' muerto=' + causal.killed) : 'sin datos');
+chk('B14. El motor simula durante la prueba causal (reloj y enemigos listos)',
+    causal && !causal.err && causal.alive === true,
+    causal ? ('arena_lista=' + causal.alive + ' desfase_arma=' + causal.offset + 'px') : 'sin datos');
+chk('B15. Ninguna baja sin impacto de proyectil (sin dano duplicado ni muerte indirecta)',
+    causal && !causal.err && causal.killed === 1 && causal.hitsAtKill >= 1 &&
+    causal.deathsAtKill >= 1 && causal.deathsAtKill <= causal.hitsAtKill,
+    causal ? ('en el fotograma de la baja: impactos=' + causal.hitsAtKill +
+              ' bajas=' + causal.deathsAtKill + ' (no puede haber mas bajas que impactos; ' +
+              'total sesion=' + causal.hits + '/' + causal.deathDelta + ')') : 'sin datos');
+chk('B11. Sin disparar el enemigo no pierde vida (control causal)',
+    causal && !causal.err && causal.controlKills === 0,
+    causal ? ('bajas_sin_disparar=' + causal.controlKills) : 'sin datos');
+chk('B9. La cadena proyectil -> muerte -> recompensa: la baja la causa el proyectil y paga',
+    causal && !causal.err && causal.killed === 1 && causal.hits > 0 &&
+    causal.creditsAfter > causal.creditsBefore,
+    causal ? ('impactos=' + causal.hits + ' muerto=' + causal.killed + ' creditos ' +
+              causal.creditsBefore + ' -> ' + causal.creditsAfter) : 'sin datos');
+
+
+chk('B13. Cadencia medida con Tf() real: ~3 disparos/s con M1911 en 3 s',
+    out.cadence3s !== null && out.cadence3s >= 8 && out.cadence3s <= 13,
+    'disparos_en_3s=' + out.cadence3s + ' (esperado ~10-11)');
 
 const bad = checks.filter(c => !c.pass);
 console.log('\n==== PUESTA EN MARCHA REAL ====');
