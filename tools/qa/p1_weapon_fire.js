@@ -100,6 +100,13 @@ blocks.forEach((b, i) => {
   try { execSync('node --check ' + f, { stdio: 'pipe' }); }
   catch (e) { parseFail.push(i + 1); }
 });
+/* --- P2: dos defectos corregidos no pueden reaparecer en el código fuente --- */
+ok('S21. Equipar no escribe Yo.weapon a mano (pasa por cd)',
+   !/Yo\.weapon\s*=\s*id\b/.test(html) &&
+   /try \{ ok = cd\(id, false\) === true; \}/.test(html));
+ok('S22. El tramo inicial de la bala se ancla al hombro (bocajarro)',
+   /const shoulder = vt\(\);\s*bullet\.prevX71 = shoulder\.x;\s*bullet\.prevY71 = shoulder\.y;/.test(html) &&
+   /bullet\.rigSeed = 1;/.test(html));
 ok('S19. Todos los bloques ejecutables parsean', parseFail.length === 0,
    'fallan: ' + (parseFail.join(',') || 'ninguno'));
 
@@ -165,7 +172,9 @@ function mhCold(e, a, boss) {
     e.coldEcho71 = false;
   }
 }
-var Et = function (a) { return { x: ye.x + Math.cos(a) * 40, y: ye.y + Math.sin(a) * 40 }; };
+${fn('vt')}
+var ft = function () { return 40; };            /* boca-hombro, stub estable */
+var Et = function (a) { const s = vt(); return { x: s.x + Math.cos(a) * ft(), y: s.y + Math.sin(a) * ft() }; };
 ${fn('Mt')}
 ${fn('Ga')}
 var za = ${ZA_LITERAL};

@@ -170,8 +170,19 @@ console.log('__DD_BRIDGE present:', typeof ctx.__DD_BRIDGE);
 const B = ctx.__DD_BRIDGE;
 const out = {};
 let causal = null;              /* resultado de la prueba causal (seudocontrol) */
+let rigSwap = null;             /* P2: equipar por la puerta del motor */
+let pointBlank = null;          /* P2: geometría a bocajarro */
 function t(name, fn) { try { out[name] = fn(); } catch (e) { out[name] = 'ERR ' + String(e.message).slice(0, 110); } }
 if (B) {
+  /* P2 — las dos sondas que abren partida propia van PRIMERO: más tarde el
+     combate llega al game over y el motor no revive al jugador (Mr congela
+     testStep), así que no podrían medir nada.
+     (a) equipar por la puerta del motor (`cd`) y no escribiendo el campo.
+     (b) a bocajarro: el perdigón nace en la boca del arma, y el tramo inicial
+         debe cubrir el hueco entre el hombro y esa boca. */
+  try { rigSwap = runRigSwap(); } catch (e) { rigSwap = { err: String(e.message).slice(0, 120) }; }
+  try { pointBlank = runPointBlank(); } catch (e) { pointBlank = { err: String(e.message).slice(0, 120) }; }
+
   try { B.startRun(); } catch (e) {}
   try { if (B.setPaused) B.setPaused(false); } catch (e) {}
   const s0 = B.getSnapshot();
@@ -225,6 +236,7 @@ if (B) {
              shotsDelta: r.fire.shotsFired - before.fire.shotsFired,
              pelletsSpawned: r.bullets.length, interval: +r.fire.interval.toFixed(4) };
   });
+
 }
 /* --- lectura de hp/kills del motor para la prueba de daño causal --- */
 function hpProbe() {
@@ -322,6 +334,81 @@ function runCausal() {
   return out;
 }
 
+/* ---------------------------------------------------------------
+   P2 · EQUIPAR POR LA PUERTA DEL MOTOR
+   El rig orgánico exponía `setWeapon/equip` escribiendo `Yo.weapon` a mano:
+   `Dt.slots[id]` no existía y el siguiente `Tf()` moría en
+   `Dt.slots[Yo.weapon].rank`. La prueba usa el mismo objeto que el botón
+   «EQUIPAR EN VIVO» del depurador y exige que el motor siga vivo y que el
+   arma quede realmente equipada con su cadencia.
+   --------------------------------------------------------------- */
+function runRigSwap() {
+  const out = { rig: false, equip: false, err: null, weapon: null, interval: null, played: 0 };
+  const rig = ctx.DMO && ctx.DMO.weaponRig;
+  out.rig = !!(rig && typeof rig.setWeapon === 'function' && typeof rig.catalog === 'function');
+  if (!out.rig) return out;
+  try { B.startRun(); } catch (e) {}
+  try { if (B.setPaused) B.setPaused(false); } catch (e) {}
+  B.testStep({ fire: false }, 10);
+  const before = B.getSnapshot();
+  out.before = before.weapon;
+  out.equip = !!rig.setWeapon('mp40');
+  try {
+    /* el cambio de arma arma su enfriamiento (~0,5 s): 40 fotogramas */
+    const after = B.testStep({ fire: true }, 40);
+    out.weapon = after.weapon;
+    out.interval = +after.fire.interval.toFixed(4);
+    out.played = after.fire.shotsFired - before.fire.shotsFired;
+  } catch (e) {
+    out.err = e.constructor.name + ': ' + e.message;
+  }
+  /* La sonda devuelve el arma inicial: el resto del guion mide M1911. */
+  try { out.restored = !!rig.setWeapon(out.before) && B.getSnapshot().weapon === out.before; }
+  catch (e) { out.restored = false; }
+  return out;
+}
+
+/* ---------------------------------------------------------------
+   P2 · GEOMETRÍA A BOCAJARRO
+   El perdigón nace en la boca del arma (Et), ≈46 px por delante del hombro.
+   Un enemigo en contacto (centro a ~28 px, r=12) quedaba entre el hombro y
+   la boca: la bala nacía ya pasada y el disparo no lo tocaba. Se exige
+   impacto en el primer fotograma a esa distancia y, como control, que un
+   enemigo DETRÁS del jugador (que no está en la línea de tiro) no reciba nada.
+   --------------------------------------------------------------- */
+function runPointBlank() {
+  const out = { front: null, behind: null };
+  const shoot = function (offset) {
+    let ready = false;
+    for (let attempt = 0; attempt < 6 && !ready; attempt++) {
+      try { B.startRun(); } catch (e) {}
+      try { if (B.setPaused) B.setPaused(false); } catch (e) {}
+      for (let k = 0; k < 40 && B.getActors().enemies.length === 0; k++) B.testStep({ fire: false }, 5);
+      ready = B.getActors().enemies.length > 0;
+    }
+    if (!ready) return { err: 'sin arena' };
+    B.testStep({ fire: false }, 10);
+    const oy = B.getSnapshot().fire.originY;
+    const p = B.getActors().player;
+    if (!B.debugPlaceEnemy(0, p.x + offset, oy)) return { err: 'sin enemigo colocable' };
+    const h0 = B.getSnapshot().fire.shotsHit;
+    const d0 = B.getActors().deaths.length;
+    let hits = 0;
+    for (let k = 0; k < 8; k++) {
+      const pl = B.getActors().player;
+      if (!B.getActors().enemies[0]) break;
+      B.debugPlaceEnemy(0, pl.x + offset, oy);   /* fija la diana: aísla la geometría */
+      const st = B.testStep({ fire: true, aim: 0 }, 1);
+      hits = st.fire.shotsHit - h0;
+      if (hits > 0) break;
+    }
+    return { offset: offset, hits: hits, deaths: B.getActors().deaths.length - d0 };
+  };
+  out.front = shoot(28);
+  out.behind = shoot(-28);
+  return out;
+}
+
 chk('B1. El motor arranca y la bridge expone testStep', !!B && typeof B.testStep === 'function');
 chk('B2. Partida en marcha, viva, con arma equipada',
     out.boot && out.boot.running && !out.boot.dead && out.boot.weapon, JSON.stringify(out.boot));
@@ -369,6 +456,15 @@ chk('B9. La cadena proyectil -> muerte -> recompensa: la baja la causa el proyec
 chk('B13. Cadencia medida con Tf() real: ~3 disparos/s con M1911 en 3 s',
     out.cadence3s !== null && out.cadence3s >= 8 && out.cadence3s <= 13,
     'disparos_en_3s=' + out.cadence3s + ' (esperado ~10-11)');
+
+chk('B16. Equipar por la puerta del motor (rig organico) no congela la simulacion',
+    rigSwap && !rigSwap.err && rigSwap.rig && rigSwap.equip && rigSwap.weapon === 'mp40' &&
+    rigSwap.played > 0 && rigSwap.restored === true,
+    rigSwap ? JSON.stringify(rigSwap) : 'sin datos');
+chk('B17. A bocajarro (enemigo en contacto) el proyectil impacta; detras no',
+    pointBlank && pointBlank.front && pointBlank.behind &&
+    pointBlank.front.hits >= 1 && pointBlank.behind.hits === 0,
+    pointBlank ? JSON.stringify(pointBlank) : 'sin datos');
 
 const bad = checks.filter(c => !c.pass);
 console.log('\n==== PUESTA EN MARCHA REAL ====');

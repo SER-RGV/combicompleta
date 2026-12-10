@@ -6547,6 +6547,20 @@ function ddWeaponFired() {
     bullet.weaponSerial = Dt.serial;
     bullet.rigH = Mt(weapon);
     bullet.accuracyCohort = cohort;
+    /* FASE 02 · P2 (defecto P2): geometría a bocajarro. El perdigón nace en la
+       boca del arma (Et), que está `ft(arma)` px por delante del hombro. Si un
+       enemigo queda ENTRE el hombro y la boca (contacto cuerpo a cuerpo), el
+       tramo del primer fotograma arranca ya pasado el objetivo y el disparo no
+       lo toca: con m1911 (boca ≈46 px) un `dancer` (r=12) pegado (centro a
+       ≈30 px) era inmune. El tramo inicial se ancla al hombro —mismo punto de
+       la línea de tiro— para que el barrido cubra también ese hueco. La bala
+       sigue naciendo y dibujándose en la boca: el fogonazo no cambia. */
+    bullet.rigSeed = 1;
+    /* `vt()` es el hombro: `Et()` = vt() + ft(arma)·dirección, así que el
+       hombro está exactamente sobre la línea de tiro, detrás de la boca. */
+    const shoulder = vt();
+    bullet.prevX71 = shoulder.x;
+    bullet.prevY71 = shoulder.y;
     fired++;
   }
   if (!fired) return false;
@@ -8051,29 +8065,31 @@ function Tf(e){const a=Mr?1:1+Math.min(1.6,.05*Wo+.022*we+.08*yd()+.04*Or+(De>0?
     if (w.weaponRig) {
       try {
         const origRig = w.weaponRig;
+        const equipOrganic = function (id) {
+          if (!Yo || !ja || !ja[id]) return false;
+          const prev = Yo.weapon;
+          let ok = false;
+          try { ok = cd(id, false) === true; } catch (e) { ok = false; }
+          if (!ok) return false;
+          if (prev !== id) {
+            try { pAnim.triggerWeaponSwitch(prev, id); } catch (e) {}
+          }
+          return true;
+        };
         w.weaponRig = Object.assign({}, origRig, {
           version: V32_VERSION,
           v32Organic: true,
           categories11: CATEGORY_11_LABELS,
           overrides: WEAPON_OVERRIDES,
-          setWeapon: function (id) {
-            if (Yo && ja[id]) {
-              const prev = Yo.weapon;
-              Yo.weapon = id;
-              if (prev !== id) pAnim.triggerWeaponSwitch(prev, id);
-              return true;
-            }
-            return false;
-          },
-          equip: function (id) {
-            if (Yo && ja[id]) {
-              const prev = Yo.weapon;
-              Yo.weapon = id;
-              if (prev !== id) pAnim.triggerWeaponSwitch(prev, id);
-              return true;
-            }
-            return false;
-          }
+          /* FASE 02 · P2 (defecto P0): equipar NO puede escribir `Yo.weapon` a
+             mano. `cd()` es la única puerta del motor: crea `Dt.slots[id]`
+             (rango/kills), fija `Oa` a las estadísticas del arma y arma el
+             enfriamiento de cambio. Escribir el campo directamente dejaba el
+             slot sin crear y el siguiente Tf() moría en
+             `Dt.slots[Yo.weapon].rank` (TypeError), congelando el bucle.
+             `cd(id,false)` respeta arma poseída y el tope de dos del motor. */
+          setWeapon: equipOrganic,
+          equip: equipOrganic
         });
       } catch (e) {}
     }

@@ -99,7 +99,7 @@ lógica de juego: existe para que la verificación sea posible desde
 
 Dos suites nuevas, ambas ejecutables en el repo:
 
-### `tools/qa/p1_weapon_fire.js` — 49/49
+### `tools/qa/p1_weapon_fire.js` — 49/49 en P1; **51/51** tras P2
 
 Extrae del HTML las funciones **reales** del motor (`ph`, `Wa`, `Za`, `ot`, `tt`,
 `Mt`, `Ga`, `Ya`, `xo`, la tabla `ja` y los perfiles `za`) y las ejecuta en Node.
@@ -141,7 +141,7 @@ items.every(nh)`) y el **consumidor real** (`mh()`), y demuestran:
   segundo impacto del mismo proyectil **no** repite el efecto.
 - **D24** — sin la sinergia, ninguna bala ordinaria lo enciende.
 
-### `tools/qa/p1_boot_engine.js` — 15/15
+### `tools/qa/p1_boot_engine.js` — 15/15 en P1; **17/17** tras P2
 
 Arranca **el motor completo** (los 31 bloques ejecutables del documento) dentro
 de `vm` con un DOM/canvas instrumentado, y conduce `__DD_BRIDGE.testStep(...)`,
@@ -224,7 +224,9 @@ del diff tocan únicamente el motor.
 
 ## 5. Lo que P1 **no** toca
 
-- Cuerpo a cuerpo (sigue siendo cosmético, pendiente de fase propia).
+- Cuerpo a cuerpo: **corrección de la auditoría** — no es cosmético, las armas
+  `melee50` ya matan por la ruta del proyectil (ver el informe de P2). Lo que
+  falta es el arco de tajo y el combo de tres golpes.
 - Esquiva (`zt`), movilidad y cámara.
 - Campaña, guardados y progresión: `dd_save_v1`, `dmo_floor_v32`,
   `dd_campaign_progress_v1`, `dmodisco_weapon_prestige_v1`, `dd.dice.v1` intactos.
@@ -241,7 +243,11 @@ Previo a P1 (FASE 01): `13193ab5ef7e91462f7a6ac3fb90d37205a1f64049b9ad69744f8ee8
 Tras la primera revisión (commit `a596d64`): `8f893c1e15728a9b098e6e7b174516bc521e55ccd260efa237432646a8f42447`
 Tras la revisión de correcciones (commit `efc5bbe`): `cf473f5d10d1557b901f827097dc29f7c8fd7c154fbaf6dcfc4f1f2aee9eb56b`
 
-Ver `docs/DEADBEAT_DISCO_FASE_02_SHA256SUMS.txt`.
+Tras la revisión de P2 (equipar por `cd()` y ancla a bocajarro):
+`c903c0d5b761ff17a2ac833b21611592e9f380c7a085869487b88212ce977c2a`
+
+Ver `docs/DEADBEAT_DISCO_FASE_02_SHA256SUMS.txt` y
+`docs/DEADBEAT_DISCO_FASE_02_P2_EQUIPAR_Y_BOCAJARRO.md`.
 
 ## 7. Pendiente / no cubierto por P1
 
