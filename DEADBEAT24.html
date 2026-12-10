@@ -8959,12 +8959,264 @@ function Tf(e){const a=Mr?1:1+Math.min(1.6,.05*Wo+.022*we+.08*yd()+.04*Or+(De>0?
     };
     secretRoute.loadSave();
 
-    // Hook into Ep (entity death) to detect Secret Boss defeat OR Núcleo Final defeat with Secret Route unlocked
+    // Campaign status uses DD_UI's existing accessible dialogue component; Es is a fallback only.
+    function showCampaignClearMessage(message, seconds) {
+      try {
+        const ui = window.DD_UI;
+        if (ui && typeof ui.showDialogue === "function") {
+          ui.showDialogue("CAMPAÑA", message, seconds || 5.2, null, "campaign");
+          return true;
+        }
+      } catch (error) {
+        try { window.DMO?.diag?.note?.("campaign-clear-ui", String(error && error.message || error)); } catch (_) {}
+      }
+      try {
+        Es(message, seconds || 5.2);
+        if (document.readyState === "loading" && typeof document.addEventListener === "function") {
+          document.addEventListener("DOMContentLoaded", function () {
+            try {
+              const ui = window.DD_UI;
+              if (ui && typeof ui.showDialogue === "function") ui.showDialogue("CAMPAÑA", message, seconds || 5.2, null, "campaign");
+            } catch (_) {}
+          }, { once: true });
+        }
+        return true;
+      } catch (_) { return false; }
+    }
+
+    function campaignClearLabel(eventId) {
+      return ({
+        resident_clear_c1: "Andén",
+        resident_clear_c2: "Magneta",
+        resident_clear_c3: "Bufé",
+        resident_clear_c4: "Cajero",
+        resident_clear_c5: "Pogo",
+        resident_clear_c6: "Oficiante",
+        resident_clear_c7: "Matarife",
+        resident_clear_c8: "Imitador",
+        resident_clear_c9: "Traidor",
+        final_core_clear: "Núcleo Final",
+        secret_architect_clear: "Arquitecto"
+      })[eventId] || "jefe";
+    }
+
+    function campaignClearReasonText(reason) {
+      const messages = {
+        definitive_boss_death_required: "el motor no confirmó una muerte definitiva de jefe",
+        resident_required: "falta confirmar una victoria de Residente",
+        previous_resident_required: "falta confirmar el Residente anterior",
+        traitor_required: "falta confirmar la victoria del Traidor",
+        final_core_required: "falta confirmar la victoria del Núcleo Final",
+        storage_unavailable: "el almacenamiento no está disponible",
+        read_only: "el registro está en solo lectura",
+        read_only_corrupt: "el guardado de campaña es ilegible y se conserva sin modificar",
+        read_only_future: "el guardado pertenece a una versión futura y queda en solo lectura",
+        journal_unavailable: "el journal de victorias no está disponible",
+        journal_event_unverified: "no se pudo verificar el evento pendiente en el journal",
+        journal_write_unverified: "no se pudo verificar la escritura del journal de victorias",
+        journal_write_conflict: "hubo un conflicto al escribir el journal de victorias",
+        journal_capacity: "el journal de victorias alcanzó su capacidad segura",
+        journal_read_only: "el journal de victorias está en solo lectura",
+        storage_write_unverified: "no se pudo verificar la escritura del progreso de campaña",
+        save_conflict: "hubo un conflicto al guardar el progreso de campaña",
+        invalid_event: "el evento no pertenece al contrato de campaña"
+      };
+      return messages[reason] || "el registro de campaña fue rechazado (" + String(reason || "motivo desconocido") + ")";
+    }
+
+    function campaignClearIsStorageFailure(reason) {
+      return ["storage_unavailable", "read_only", "read_only_corrupt", "read_only_future", "journal_unavailable", "journal_event_unverified", "journal_write_unverified", "journal_write_conflict", "journal_capacity", "journal_read_only", "storage_write_unverified", "save_conflict"].indexOf(reason) >= 0;
+    }
+
+    function campaignClearUnlockConfirmed(outcome) {
+      const match = /^resident_clear_c([1-9])$/.exec(outcome && outcome.eventId || "");
+      const result = outcome && outcome.result;
+      const state = result && result.state;
+      if (!match || !state || state.writable !== true || !Array.isArray(state.milestones) || state.milestones.indexOf(outcome.eventId) < 0 || !Array.isArray(state.unlockedCircles)) return false;
+      return state.unlockedCircles.indexOf(Number(match[1])) >= 0;
+    }
+
+    function announceCampaignClearOutcome(outcome) {
+      if (!outcome || outcome.status === "ignored") return;
+      const label = campaignClearLabel(outcome.eventId);
+      let message = "";
+      if (outcome.status === "registered" || outcome.status === "recovered") {
+        message = outcome.status === "recovered"
+          ? "Victoria recuperada y guardada: " + label + "."
+          : "Victoria registrada y guardada: " + label + ".";
+        if (campaignClearUnlockConfirmed(outcome)) message += " Desbloqueo confirmado: el siguiente círculo ya está disponible.";
+        if (outcome.reason === "journal_cleanup_pending") message += " La campaña está guardada; queda pendiente limpiar el journal y se reintentará.";
+      } else if (outcome.status === "duplicate") {
+        message = "Victoria duplicada: " + label + " ya estaba registrada y guardada; no se repitió el desbloqueo.";
+      } else if (outcome.status === "pending") {
+        message = campaignClearIsStorageFailure(outcome.reason)
+          ? "VICTORIA PENDIENTE — ERROR DE ALMACENAMIENTO: " + label + ". "
+          : "VICTORIA PENDIENTE DE PERSISTENCIA: " + label + ". ";
+        message += "El journal durable conserva el evento, pero la campaña aún no confirma el progreso ni el desbloqueo. Se reintentará automáticamente.";
+        if (outcome.reason) message += " Motivo: " + campaignClearReasonText(outcome.reason) + ".";
+      } else if (outcome.status === "storage_error") {
+        message = "ERROR DE ALMACENAMIENTO: " + label + " no se ha confirmado como guardado. ";
+        message += outcome.durable
+          ? "El journal conserva el evento pendiente, pero el progreso y el desbloqueo aún no están confirmados. Se reintentará automáticamente."
+          : "El evento solo queda en memoria de esta página; puede perderse si la cierras. No hay desbloqueo confirmado.";
+        if (outcome.reason) message += " Motivo: " + campaignClearReasonText(outcome.reason) + ".";
+      } else if (outcome.status === "rejected") {
+        message = "VICTORIA NO REGISTRADA EN CAMPAÑA: " + campaignClearReasonText(outcome.reason) + ". No se confirmó ningún desbloqueo.";
+      } else {
+        message = "ERROR DE CAMPAÑA: no se pudo verificar el guardado de la victoria de " + label + ". No se presenta como guardada ni se confirma un desbloqueo.";
+      }
+      showCampaignClearMessage(message, outcome.status === "registered" ? 5.2 : 6.2);
+      try {
+        window.DMO?.diag?.note?.("campaign-clear", outcome.status + ":" + (outcome.eventId || "") + ":" + (outcome.reason || ""));
+      } catch (_) {}
+    }
+
+    let campaignRecoveryNoticeAt = 0;
+    let campaignRecoveryNoticeSignature = "";
+    let campaignRecoveryNoticeUsedFallback = false;
+    function announceCampaignRecovery(detail) {
+      detail = detail && typeof detail === "object" ? detail : {};
+      const entries = Array.isArray(detail.results) ? detail.results.filter(function (entry) {
+        return entry && entry.status === "recovered" && entry.durable === true && entry.state && entry.state.writable === true &&
+          Array.isArray(entry.state.milestones) && entry.state.milestones.indexOf(entry.eventId) >= 0;
+      }) : [];
+      const unresolved = Array.isArray(detail.unconfirmedEvents) ? detail.unconfirmedEvents.filter(function (id) { return typeof id === "string"; }) : [];
+      const durableIds = Array.isArray(detail.durablePendingEvents) ? detail.durablePendingEvents : [];
+      const memoryIds = Array.isArray(detail.unpersistedEvents) ? detail.unpersistedEvents : [];
+      const durablePending = unresolved.filter(function (id) { return durableIds.indexOf(id) >= 0; });
+      const memoryPending = unresolved.filter(function (id) { return memoryIds.indexOf(id) >= 0; });
+      const otherPending = unresolved.filter(function (id) { return durablePending.indexOf(id) < 0 && memoryPending.indexOf(id) < 0; });
+      const pendingReasons = unresolved.map(function (id) {
+        const item = Array.isArray(detail.results) && detail.results.find(function (entry) { return entry && entry.eventId === id; });
+        return (item && item.reason) || detail.reason || "";
+      }).filter(Boolean);
+      const pendingSignature = JSON.stringify([durablePending, memoryPending, otherPending, pendingReasons]);
+      const now = Date.now();
+      const dialogueAvailable = !!(window.DD_UI && typeof window.DD_UI.showDialogue === "function");
+      const announcePending = unresolved.length > 0 && (pendingSignature !== campaignRecoveryNoticeSignature || now - campaignRecoveryNoticeAt >= 30000 || (campaignRecoveryNoticeUsedFallback && dialogueAvailable));
+      if (announcePending) {
+        campaignRecoveryNoticeSignature = pendingSignature;
+        campaignRecoveryNoticeAt = now;
+        campaignRecoveryNoticeUsedFallback = !dialogueAvailable;
+      }
+      if (!entries.length && !announcePending) return;
+
+      const messages = [];
+      if (entries.length) {
+        const labels = entries.map(function (entry) { return campaignClearLabel(entry.eventId); });
+        const plural = labels.length !== 1;
+        let recoveredMessage = (plural ? "Victorias recuperadas y guardadas: " : "Victoria recuperada y guardada: ") + labels.join(", ") + ".";
+        const unlockConfirmed = entries.some(function (entry) {
+          return campaignClearUnlockConfirmed({ eventId: entry.eventId, result: { state: entry.state } });
+        });
+        if (unlockConfirmed) recoveredMessage += " Desbloqueo confirmado: el siguiente círculo ya está disponible.";
+        if (entries.some(function (entry) { return entry.journalCleared === false; })) {
+          recoveredMessage += " El progreso quedó guardado; falta limpiar el journal y se reintentará.";
+        }
+        messages.push(recoveredMessage);
+      }
+      if (announcePending && durablePending.length) {
+        const ids = durablePending.map(campaignClearLabel);
+        const reasons = Array.from(new Set(durablePending.map(function (id) {
+          const item = Array.isArray(detail.results) && detail.results.find(function (entry) { return entry && entry.eventId === id; });
+          return (item && item.reason) || detail.reason || "";
+        }).filter(Boolean)));
+        const storageError = reasons.some(campaignClearIsStorageFailure);
+        let pendingMessage = (ids.length > 1 ? "VICTORIAS PENDIENTES" : "VICTORIA PENDIENTE") + (storageError ? " — ERROR DE ALMACENAMIENTO: " : " DE PERSISTENCIA: ") + ids.join(", ") + ". El journal durable conserva el evento, pero la campaña aún no confirma el progreso ni el desbloqueo. Se reintentará automáticamente.";
+        if (reasons.length) pendingMessage += " Motivo: " + reasons.map(campaignClearReasonText).join("; ") + ".";
+        messages.push(pendingMessage);
+      }
+      if (announcePending && memoryPending.length) {
+        const ids = memoryPending.map(campaignClearLabel);
+        const reason = pendingReasons.find(campaignClearIsStorageFailure) || pendingReasons[0] || "journal_event_unverified";
+        messages.push("ERROR DE ALMACENAMIENTO: " + (ids.length > 1 ? "las victorias " : "la victoria ") + ids.join(", ") + " no se ha confirmado como guardada. El journal no pudo conservar el evento; solo queda en memoria de esta página y puede perderse si la cierras. No hay desbloqueo confirmado. Motivo: " + campaignClearReasonText(reason) + ".");
+      }
+      if (announcePending && otherPending.length) {
+        messages.push("ERROR DE CAMPAÑA: no se pudo verificar la persistencia de " + otherPending.map(campaignClearLabel).join(", ") + ". No se anuncia como guardada ni se confirma un desbloqueo.");
+      }
+      const unlabelled = Math.max(0, (Number(detail.unconfirmedPending) || 0) - unresolved.length);
+      if (announcePending && unlabelled > 0) messages.push("Hay " + unlabelled + " evento(s) de campaña sin confirmar; no se concede ni anuncia ningún desbloqueo.");
+      if (messages.length) showCampaignClearMessage(messages.join(" "), 6.2);
+      try { window.DMO?.diag?.note?.("campaign-clear", "recovery:" + (entries.map(function (entry) { return entry.eventId; }).join(",") || "none") + ":pending=" + unresolved.length); } catch (_) {}
+    }
+
+    window.addEventListener("dd-campaign-recovery", function (event) {
+      announceCampaignRecovery(event && event.detail);
+    });
+
+    // Emit canonical campaign clears from definitive master boss deaths; preserve V32 secret-route routing.
+    function recordCampaignBossDefeat(entity, accepted) {
+      const ignored = { status: "ignored", eventId: "", durable: false, reason: "not_a_campaign_boss", result: null };
+      if (accepted !== true || !entity || typeof entity !== "object") return ignored;
+      const residentEvents = {
+        anden: "resident_clear_c1",
+        magneta: "resident_clear_c2",
+        bufe: "resident_clear_c3",
+        cajero: "resident_clear_c4",
+        pogo: "resident_clear_c5",
+        oficiante: "resident_clear_c6",
+        matarife: "resident_clear_c7",
+        imitador: "resident_clear_c8",
+        traidor: "resident_clear_c9"
+      };
+      let eventId = "";
+      if (entity.type === "boss" && entity.secretBoss === true) {
+        eventId = "secret_architect_clear";
+      } else if (entity.type === "boss" && entity.final === true && entity.resident === "nucleo") {
+        eventId = "final_core_clear";
+      } else if (entity.type === "boss" && Object.prototype.hasOwnProperty.call(residentEvents, entity.resident)) {
+        eventId = residentEvents[entity.resident];
+      }
+      if (!eventId) return ignored;
+      try {
+        const hub = window.DD_HUB;
+        if (!hub || typeof hub.recordCampaignEvent !== "function") {
+          return { status: "error", eventId, durable: false, reason: "campaign_hub_unavailable", result: null };
+        }
+        const result = hub.recordCampaignEvent(eventId, entity, accepted);
+        if (!result || typeof result !== "object" || typeof result.ok !== "boolean") {
+          return { status: "error", eventId, durable: false, reason: "invalid_campaign_result", result: result || null };
+        }
+        const state = result.state;
+        const eventIdentityConfirmed = result.eventId === eventId;
+        const confirmedInState = !!(state && state.writable === true && Array.isArray(state.milestones) && state.milestones.indexOf(eventId) >= 0);
+        const durable = result.durable === true;
+        const storageFailure = campaignClearIsStorageFailure(result.reason);
+        let status = "error";
+        if (eventIdentityConfirmed && result.ok === true && result.pending !== true && durable && confirmedInState && result.reason === "already_recorded" && result.changed !== true) {
+          status = "duplicate";
+        } else if (eventIdentityConfirmed && result.ok === true && result.pending !== true && durable && confirmedInState && result.reason === "recovered" && result.changed === true) {
+          status = "recovered";
+        } else if (eventIdentityConfirmed && result.ok === true && result.pending !== true && durable && confirmedInState && result.changed === true && (result.reason === "recorded" || result.reason === "journal_cleanup_pending")) {
+          status = "registered";
+        } else if (eventIdentityConfirmed && result.ok === false && result.pending === true && durable && !confirmedInState && result.changed !== true) {
+          status = "pending";
+        } else if (eventIdentityConfirmed && result.ok === false && result.pending === true && !durable && storageFailure && !confirmedInState && result.changed !== true) {
+          status = "storage_error";
+        } else if (eventIdentityConfirmed && result.ok === false && result.pending !== true && storageFailure) {
+          status = "storage_error";
+        } else if (eventIdentityConfirmed && result.ok === false && result.pending !== true) {
+          status = "rejected";
+        }
+        return { status, eventId, durable, reason: result.reason || "", changed: result.changed === true, result };
+      } catch (error) {
+        const reason = String(error && error.message || error || "campaign_record_exception");
+        try { window.DMO?.diag?.note?.("campaign-clear", "exception:" + reason); } catch (_) {}
+        return { status: "error", eventId, durable: false, reason, result: null };
+      }
+    }
+
     const prevEpV32 = Ep;
     Ep = function (e, a, t) {
       const wasSecretBoss = !!(e && e.secretBoss);
       const wasFinalCore = !!(e && e.final && !e.secretBoss);
       const res = prevEpV32.apply(this, arguments);
+      // The combat-art guard returns false when Ep receives a duplicate kill.
+      // Record only after the master accepts the definitive death; campaign
+      // storage failures must never block native death, loot or boss routing.
+      if (res === false) return res;
+      const campaignOutcome = recordCampaignBossDefeat(e, true);
+      announceCampaignClearOutcome(campaignOutcome);
       if (wasSecretBoss) {
         pAnim.transitionTo("victory", "secret-boss-down");
         secretRoute.triggerSecretEnding();
@@ -10656,6 +10908,7 @@ function Tf(e){const a=Mr?1:1+Math.min(1.6,.05*Wo+.022*we+.08*yd()+.04*Or+(De>0?
 
     Qf = function () {
       const now = performance.now();
+      if (window.DD_HUB && typeof window.DD_HUB.tickCampaignRecovery === "function") window.DD_HUB.tickCampaignRecovery();
       if(pilotSampler?.running)pilotSampler.frame(now,De>0,ye.x,ye.y,Ta.length,Ia.length+wa.length);
       const dt = Math.min(0.05, Math.max(0.001, (now - lastRenderNow) / 1000));
       lastRenderNow = now;
@@ -17815,6 +18068,968 @@ window.DD_HUB_RANGE = function (layout) {
   }
 
   const record=window.DD_REFUGE_RECORD;
+  const CAMPAIGN_KEY = "dd_campaign_progress_v1";
+  const CAMPAIGN_VERSION = 1;
+  const CAMPAIGN_RESIDENTS = Object.freeze(["anden", "magneta", "bufe", "cajero", "pogo", "oficiante", "matarife", "imitador", "traidor", "nucleo"]);
+  const CAMPAIGN_FREQUENCIES = Object.freeze(["frec_tesoro", "frec_limpieza", "frec_sin_rodeos", "frec_personal", "frec_espejo", "frec_firma"]);
+  const CAMPAIGN_ECHOES = Object.freeze(["eco_primer_residente", "eco_tres_residentes", "eco_redada", "eco_mitad", "eco_nucleo_puerta", "eco_nucleo_caido", "eco_espejo", "eco_arquitecto", "eco_confidente"]);
+  const CAMPAIGN_PACTS = Object.freeze(["pista_llena", "caja", "eco"]);
+  const CAMPAIGN_ROUTES = Object.freeze(["directa", "tesoro", "limpieza"]);
+  const CAMPAIGN_RETURN_MILESTONES = new Set(["resident_clear_c1", "resident_clear_c2", "resident_clear_c3", "resident_clear_c4", "resident_clear_c5", "resident_clear_c6", "resident_clear_c7", "resident_clear_c8", "resident_clear_c9", "final_core_clear", "secret_architect_clear"]);
+  const CAMPAIGN_DEATH_JOURNAL_KEY = "dd_campaign_death_journal_v1";
+  const CAMPAIGN_DEATH_JOURNAL_VERSION = 1;
+  const CAMPAIGN_DEATH_JOURNAL_MAX_CHARS = 4096;
+  const CAMPAIGN_DEATH_EVENTS = new Set(CAMPAIGN_RETURN_MILESTONES);
+  const CAMPAIGN_DEATH_MAX_EVENTS = CAMPAIGN_DEATH_EVENTS.size;
+  const CAMPAIGN_MILESTONES = new Set(["first_hub_visit", "final_core_clear", "secret_architect_clear", "hub_invasion_repelled", "invasion_circle1_echo"]);
+  for (let i = 1; i <= 9; i++) CAMPAIGN_MILESTONES.add("resident_clear_c" + i);
+  const CAMPAIGN_MAX_CHARS = 65536;
+  const CAMPAIGN_MAX_CLAIMS = 512;
+  const CAMPAIGN_MAX_REWARD_CHARS = 8192;
+  const CAMPAIGN_MAX_RECEIPT_CHARS = 4096;
+  let campaignRecord = null;
+  let campaignMeta = { status: "unloaded", writable: false, reason: "not_loaded", raw: null };
+  let campaignDeathJournalMeta = { status: "unloaded", writable: false, reason: "not_loaded", raw: null, pending: [] };
+  const campaignDeathMemory = new Set();
+  let campaignDeathRecoveryBusy = false;
+  let campaignDeathRecoveryNextAt = 0;
+  let campaignBusy = false;
+  const campaignSettling = new Set();
+  const campaignClaimCreating = new Set();
+
+  function defaultCampaignRecord() {
+    return {
+      v: CAMPAIGN_VERSION,
+      unlockedCircles: [0],
+      defeatedResidents: [],
+      milestones: [],
+      claims: [],
+      claimJournal: [],
+      frequencies: [],
+      treasureCircles: [],
+      echoes: [],
+      confidences: [],
+      narrativeFlags: [],
+      hintsSeen: [],
+      pactWins: { pista_llena: 0, caja: 0, eco: 0 },
+      routeCounts: { directa: 0, tesoro: 0, limpieza: 0 },
+      lastCircleSelected: 0
+    };
+  }
+
+  function campaignPlainObject(value) {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    try {
+      const proto = Object.getPrototypeOf(value);
+      return proto === null || Object.getPrototypeOf(proto) === null;
+    } catch (e) { return false; }
+  }
+
+  function campaignStringList(value, accept, limit) {
+    const out = [], seen = new Set();
+    if (!Array.isArray(value)) return out;
+    for (const item of value) {
+      if (typeof item !== "string" || !accept(item) || seen.has(item)) continue;
+      seen.add(item);
+      out.push(item);
+      if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  function campaignIndexList(value, limit) {
+    const out = [], seen = new Set();
+    if (!Array.isArray(value)) return out;
+    for (const item of value) {
+      if (!Number.isInteger(item) || item < 0 || item > 9 || seen.has(item)) continue;
+      seen.add(item);
+      out.push(item);
+      if (out.length >= limit) break;
+    }
+    return out.sort(function (a, b) { return a - b; });
+  }
+
+  function campaignCountMap(value, allowed) {
+    const out = {};
+    allowed.forEach(function (id) {
+      const n = campaignPlainObject(value) ? value[id] : 0;
+      out[id] = Number.isInteger(n) && n >= 0 ? Math.min(n, 1000000) : 0;
+    });
+    return out;
+  }
+
+  function campaignStableStringify(value) {
+    if (Array.isArray(value)) return "[" + value.map(campaignStableStringify).join(",") + "]";
+    if (campaignPlainObject(value)) {
+      return "{" + Object.keys(value).sort().map(function (key) {
+        return JSON.stringify(key) + ":" + campaignStableStringify(value[key]);
+      }).join(",") + "}";
+    }
+    return JSON.stringify(value);
+  }
+
+  function campaignSafePayload(value, maxChars) {
+    const seen = new Set();
+    function copy(input, depth) {
+      if (depth > 12) throw new Error("payload_depth");
+      if (input === null || typeof input === "string" || typeof input === "boolean") return input;
+      if (typeof input === "number" && Number.isFinite(input)) return input;
+      if (!input || typeof input !== "object" || seen.has(input)) throw new Error("payload_type");
+      seen.add(input);
+      if (Array.isArray(input)) {
+        if (input.length > 128) throw new Error("payload_items");
+        return input.map(function (item) { return copy(item, depth + 1); });
+      }
+      if (!campaignPlainObject(input)) throw new Error("payload_object");
+      const keys = Object.keys(input);
+      if (keys.length > 128) throw new Error("payload_items");
+      const out = {};
+      keys.forEach(function (key) {
+        if (!key || key.length > 128 || key === "__proto__" || key === "prototype" || key === "constructor") throw new Error("payload_key");
+        out[key] = copy(input[key], depth + 1);
+      });
+      return out;
+    }
+    try {
+      const clean = copy(value, 0), text = campaignStableStringify(clean);
+      if (typeof text !== "string" || text.length > maxChars) return null;
+      return { value: clean, text: text };
+    } catch (e) { return null; }
+  }
+
+  function campaignClaimId(value) {
+    return typeof value === "string" && /^[a-z0-9][a-z0-9_.:-]{0,79}$/.test(value) ? value : "";
+  }
+
+  function campaignAdapterId(adapter) {
+    try { return adapter && typeof adapter.id === "string" && /^[a-z0-9][a-z0-9_.:-]{0,63}$/.test(adapter.id) ? adapter.id : ""; }
+    catch (e) { return ""; }
+  }
+
+  function campaignIsAsyncFunction(fn) {
+    try { return Object.prototype.toString.call(fn) === "[object AsyncFunction]"; }
+    catch (e) { return true; }
+  }
+
+  function campaignIsThenable(value) {
+    if (!value || (typeof value !== "object" && typeof value !== "function")) return false;
+    try { return typeof value.then === "function"; }
+    catch (e) { return true; }
+  }
+
+  function campaignClaimOverflow(value) {
+    if (!campaignPlainObject(value)) return false;
+    const claims = Array.isArray(value.claims) ? value.claims : [];
+    const journal = Array.isArray(value.claimJournal) ? value.claimJournal : [];
+    if (claims.length > CAMPAIGN_MAX_CLAIMS || journal.length > CAMPAIGN_MAX_CLAIMS) return true;
+    const ids = new Set();
+    claims.forEach(function (id) { if (campaignClaimId(id)) ids.add(id); });
+    journal.forEach(function (entry) { if (campaignPlainObject(entry) && campaignClaimId(entry.id)) ids.add(entry.id); });
+    return ids.size > CAMPAIGN_MAX_CLAIMS;
+  }
+
+  function normalizeCampaignClaims(value, clean) {
+    const ids = campaignStringList(value.claims, function (id) { return !!campaignClaimId(id); }, CAMPAIGN_MAX_CLAIMS);
+    const byId = new Map();
+    const journal = Array.isArray(value.claimJournal) ? value.claimJournal : [];
+
+    function ambiguous(id, reason) {
+      return { id: id, adapter: "", reward: null, status: "legacy_ambiguous", reason: reason || "inconsistent_claim" };
+    }
+    journal.forEach(function (source) {
+      if (!campaignPlainObject(source)) return;
+      const id = campaignClaimId(source.id);
+      if (!id) return;
+      const adapter = typeof source.adapter === "string" && /^[a-z0-9][a-z0-9_.:-]{0,63}$/.test(source.adapter) ? source.adapter : "";
+      const rewardData = campaignSafePayload(source.reward, CAMPAIGN_MAX_REWARD_CHARS);
+      let entry;
+      if (source.status === "pending" || source.status === "completed") {
+        if (!adapter || !rewardData || !campaignPlainObject(rewardData.value)) {
+          entry = ambiguous(id, "missing_recovery_data");
+        } else if (source.status === "completed") {
+          const receiptData = source.receipt === undefined || source.receipt === null ? null : campaignSafePayload(source.receipt, CAMPAIGN_MAX_RECEIPT_CHARS);
+          entry = receiptData
+            ? { id: id, adapter: adapter, reward: rewardData.value, status: "completed", receipt: receiptData.value }
+            : { id: id, adapter: adapter, reward: rewardData.value, status: "pending" };
+        } else {
+          const receiptData = source.receipt === undefined || source.receipt === null ? null : campaignSafePayload(source.receipt, CAMPAIGN_MAX_RECEIPT_CHARS);
+          entry = { id: id, adapter: adapter, reward: rewardData.value, status: "pending" };
+          if (receiptData) entry.receipt = receiptData.value;
+        }
+      } else {
+        entry = ambiguous(id, "unknown_claim_state");
+      }
+
+      const previous = byId.get(id);
+      if (!previous) {
+        byId.set(id, entry);
+        return;
+      }
+      if (previous.status === "legacy_ambiguous" || entry.status === "legacy_ambiguous" || previous.adapter !== entry.adapter || campaignStableStringify(previous.reward) !== campaignStableStringify(entry.reward)) {
+        byId.set(id, ambiguous(id, "conflicting_claim_records"));
+      } else if (previous.status !== "completed" && entry.status === "completed") {
+        byId.set(id, entry);
+      }
+    });
+
+    byId.forEach(function (_, id) { if (ids.indexOf(id) < 0 && ids.length < CAMPAIGN_MAX_CLAIMS) ids.push(id); });
+    clean.claims = ids;
+    clean.claimJournal = ids.map(function (id) { return byId.get(id) || ambiguous(id, "legacy_claim_without_receipt"); });
+  }
+
+  function normalizeCampaignRecord(value) {
+    const clean = defaultCampaignRecord();
+    if (!campaignPlainObject(value)) return clean;
+
+    const rawMilestones = campaignStringList(value.milestones, function (id) { return CAMPAIGN_MILESTONES.has(id); }, 32);
+    const rawSet = new Set(rawMilestones), clearIds = [], residents = [];
+    for (let i = 0; i < 9; i++) {
+      const id = "resident_clear_c" + (i + 1);
+      if (!rawSet.has(id)) break;
+      clearIds.push(id);
+      residents.push(CAMPAIGN_RESIDENTS[i]);
+    }
+    const accepted = new Set(clearIds);
+    const coreClear = residents.length === 9 && rawSet.has("final_core_clear");
+    if (coreClear) {
+      accepted.add("final_core_clear");
+      residents.push("nucleo");
+    }
+    if (rawSet.has("first_hub_visit")) accepted.add("first_hub_visit");
+    if (residents.length > 0 && rawSet.has("hub_invasion_repelled")) accepted.add("hub_invasion_repelled");
+    if (residents.length > 0 && rawSet.has("invasion_circle1_echo")) accepted.add("invasion_circle1_echo");
+    if (coreClear && rawSet.has("secret_architect_clear")) accepted.add("secret_architect_clear");
+    clean.milestones = rawMilestones.filter(function (id) { return accepted.has(id); });
+    clean.defeatedResidents = residents;
+    clean.unlockedCircles = Array.from({ length: clearIds.length + 1 }, function (_, i) { return i; });
+
+    normalizeCampaignClaims(value, clean);
+    clean.frequencies = campaignStringList(value.frequencies, function (id) { return CAMPAIGN_FREQUENCIES.indexOf(id) >= 0; }, CAMPAIGN_FREQUENCIES.length);
+    clean.treasureCircles = campaignIndexList(value.treasureCircles, 10);
+    clean.echoes = campaignStringList(value.echoes, function (id) { return CAMPAIGN_ECHOES.indexOf(id) >= 0; }, CAMPAIGN_ECHOES.length);
+    clean.confidences = campaignStringList(value.confidences, function (id) { return /^[a-z0-9][a-z0-9_:-]{0,39}$/.test(id); }, 64);
+    clean.narrativeFlags = campaignStringList(value.narrativeFlags, function (id) { return /^[a-z0-9][a-z0-9_:-]{0,39}$/.test(id); }, 32);
+    clean.hintsSeen = campaignStringList(value.hintsSeen, function (id) { return /^[a-z0-9][a-z0-9_.:-]{0,63}$/.test(id); }, 256);
+    clean.pactWins = campaignCountMap(value.pactWins, CAMPAIGN_PACTS);
+    clean.routeCounts = campaignCountMap(value.routeCounts, CAMPAIGN_ROUTES);
+    if (Number.isInteger(value.lastCircleSelected) && clean.unlockedCircles.indexOf(value.lastCircleSelected) >= 0) {
+      clean.lastCircleSelected = value.lastCircleSelected;
+    }
+    return clean;
+  }
+
+  function readCampaignRecord() {
+    let raw;
+    try {
+      raw = window.localStorage.getItem(CAMPAIGN_KEY);
+    } catch (e) {
+      campaignRecord = defaultCampaignRecord();
+      campaignMeta = { status: "unavailable", writable: false, reason: "storage_unavailable", raw: null };
+      return campaignRecord;
+    }
+    if (raw === null) {
+      campaignRecord = defaultCampaignRecord();
+      campaignMeta = { status: "new", writable: true, reason: "", raw: null };
+      return campaignRecord;
+    }
+    if (typeof raw !== "string" || raw.length > CAMPAIGN_MAX_CHARS) {
+      campaignRecord = defaultCampaignRecord();
+      campaignMeta = { status: "read_only_corrupt", writable: false, reason: "invalid_size", raw: raw };
+      return campaignRecord;
+    }
+
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) {
+      campaignRecord = defaultCampaignRecord();
+      campaignMeta = { status: "read_only_corrupt", writable: false, reason: "invalid_json", raw: raw };
+      return campaignRecord;
+    }
+    if (!campaignPlainObject(parsed) || parsed.v !== CAMPAIGN_VERSION) {
+      const future = campaignPlainObject(parsed) && Number.isInteger(parsed.v) && parsed.v > CAMPAIGN_VERSION;
+      campaignRecord = defaultCampaignRecord();
+      campaignMeta = { status: future ? "read_only_future" : "read_only_corrupt", writable: false, reason: future ? "unsupported_version" : "invalid_version", raw: raw };
+      return campaignRecord;
+    }
+    if (campaignClaimOverflow(parsed)) {
+      campaignRecord = defaultCampaignRecord();
+      campaignMeta = { status: "read_only_corrupt", writable: false, reason: "claim_limit_exceeded", raw: raw };
+      return campaignRecord;
+    }
+    campaignRecord = normalizeCampaignRecord(parsed);
+    campaignMeta = { status: "ready", writable: true, reason: "", raw: raw };
+    return campaignRecord;
+  }
+
+  function campaignSnapshot() {
+    const data = readCampaignRecord();
+    return {
+      data: JSON.parse(JSON.stringify(data)),
+      status: campaignMeta.status,
+      writable: campaignMeta.writable,
+      reason: campaignMeta.reason
+    };
+  }
+
+  function campaignState() {
+    const snapshot = campaignSnapshot();
+    return Object.assign({}, snapshot.data, {
+      key: CAMPAIGN_KEY,
+      status: snapshot.status,
+      writable: snapshot.writable,
+      readOnly: !snapshot.writable,
+      reason: snapshot.reason
+    });
+  }
+
+  function persistCampaignRecord(value) {
+    if (!campaignMeta.writable) return false;
+    let currentRaw;
+    try { currentRaw = window.localStorage.getItem(CAMPAIGN_KEY); }
+    catch (e) {
+      campaignMeta = { status: "unavailable", writable: false, reason: "storage_unavailable", raw: campaignMeta.raw };
+      return false;
+    }
+    if (currentRaw !== campaignMeta.raw) {
+      readCampaignRecord();
+      return false;
+    }
+    const clean = normalizeCampaignRecord(value);
+    const serialized = JSON.stringify(clean);
+    if (serialized.length > CAMPAIGN_MAX_CHARS) {
+      campaignMeta = Object.assign({}, campaignMeta, { reason: "record_size_limit" });
+      return false;
+    }
+    try {
+      window.localStorage.setItem(CAMPAIGN_KEY, serialized);
+      const verifiedRaw = window.localStorage.getItem(CAMPAIGN_KEY);
+      if (verifiedRaw !== serialized) {
+        readCampaignRecord();
+        return false;
+      }
+    } catch (e) {
+      campaignMeta = { status: "unavailable", writable: false, reason: "storage_write_unverified", raw: currentRaw };
+      return false;
+    }
+    campaignRecord = clean;
+    campaignMeta = { status: "ready", writable: true, reason: "", raw: serialized };
+    return true;
+  }
+
+  function readCampaignDeathJournal() {
+    let raw;
+    try { raw = window.localStorage.getItem(CAMPAIGN_DEATH_JOURNAL_KEY); }
+    catch (e) {
+      campaignDeathJournalMeta = Object.assign({}, campaignDeathJournalMeta, {
+        status: "unavailable", writable: false, reason: "storage_unavailable"
+      });
+      return campaignDeathJournalMeta;
+    }
+    if (raw === null) {
+      campaignDeathJournalMeta = { status: "new", writable: true, reason: "", raw: null, pending: [] };
+      return campaignDeathJournalMeta;
+    }
+    if (typeof raw !== "string" || raw.length > CAMPAIGN_DEATH_JOURNAL_MAX_CHARS) {
+      campaignDeathJournalMeta = { status: "read_only_corrupt", writable: false, reason: "invalid_size", raw: raw, pending: [] };
+      return campaignDeathJournalMeta;
+    }
+
+    let parsed;
+    try { parsed = JSON.parse(raw); }
+    catch (e) {
+      campaignDeathJournalMeta = { status: "read_only_corrupt", writable: false, reason: "invalid_json", raw: raw, pending: [] };
+      return campaignDeathJournalMeta;
+    }
+    if (!campaignPlainObject(parsed)) {
+      campaignDeathJournalMeta = { status: "read_only_corrupt", writable: false, reason: "invalid_record", raw: raw, pending: [] };
+      return campaignDeathJournalMeta;
+    }
+    if (Number.isInteger(parsed.v) && parsed.v > CAMPAIGN_DEATH_JOURNAL_VERSION) {
+      campaignDeathJournalMeta = { status: "read_only_future", writable: false, reason: "unsupported_version", raw: raw, pending: [] };
+      return campaignDeathJournalMeta;
+    }
+    if (parsed.v !== CAMPAIGN_DEATH_JOURNAL_VERSION || !Array.isArray(parsed.pending) || parsed.pending.length > CAMPAIGN_DEATH_MAX_EVENTS ||
+        Object.keys(parsed).some(function (key) { return key !== "v" && key !== "pending"; })) {
+      campaignDeathJournalMeta = { status: "read_only_corrupt", writable: false, reason: "invalid_schema", raw: raw, pending: [] };
+      return campaignDeathJournalMeta;
+    }
+    const pending = [], seen = new Set();
+    for (const id of parsed.pending) {
+      if (typeof id !== "string" || !CAMPAIGN_DEATH_EVENTS.has(id)) {
+        campaignDeathJournalMeta = { status: "read_only_corrupt", writable: false, reason: "invalid_event", raw: raw, pending: [] };
+        return campaignDeathJournalMeta;
+      }
+      if (!seen.has(id)) { seen.add(id); pending.push(id); }
+    }
+    campaignDeathJournalMeta = { status: "ready", writable: true, reason: "", raw: raw, pending: pending };
+    return campaignDeathJournalMeta;
+  }
+
+  function uniqueCampaignDeathEvents(values) {
+    const out = [], seen = new Set();
+    (Array.isArray(values) ? values : []).forEach(function (id) {
+      if (typeof id === "string" && CAMPAIGN_DEATH_EVENTS.has(id) && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    });
+    return out;
+  }
+
+  function persistCampaignDeathJournal(pending, merge) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = readCampaignDeathJournal();
+      if (!current.writable) return { ok: false, reason: current.reason || "journal_read_only" };
+      const nextPending = merge
+        ? uniqueCampaignDeathEvents(current.pending.concat(pending || []))
+        : uniqueCampaignDeathEvents(pending || []);
+      if (nextPending.length > CAMPAIGN_DEATH_MAX_EVENTS) return { ok: false, reason: "journal_capacity" };
+      const serialized = JSON.stringify({ v: CAMPAIGN_DEATH_JOURNAL_VERSION, pending: nextPending });
+      if (serialized === current.raw) return { ok: true, reason: "already_persisted" };
+
+      let observedRaw;
+      try { observedRaw = window.localStorage.getItem(CAMPAIGN_DEATH_JOURNAL_KEY); }
+      catch (e) {
+        campaignDeathJournalMeta = Object.assign({}, current, { status: "unavailable", writable: false, reason: "storage_unavailable" });
+        return { ok: false, reason: "storage_unavailable" };
+      }
+      if (observedRaw !== current.raw) continue;
+      try {
+        window.localStorage.setItem(CAMPAIGN_DEATH_JOURNAL_KEY, serialized);
+        const verifiedRaw = window.localStorage.getItem(CAMPAIGN_DEATH_JOURNAL_KEY);
+        if (verifiedRaw !== serialized) {
+          readCampaignDeathJournal();
+          return { ok: false, reason: "journal_write_unverified" };
+        }
+      } catch (e) {
+        campaignDeathJournalMeta = Object.assign({}, current, { status: "unavailable", writable: false, reason: "journal_write_unverified" });
+        return { ok: false, reason: "journal_write_unverified" };
+      }
+      campaignDeathJournalMeta = { status: "ready", writable: true, reason: "", raw: serialized, pending: nextPending };
+      return { ok: true, reason: "" };
+    }
+    return { ok: false, reason: "journal_write_conflict" };
+  }
+
+  function flushCampaignDeathMemory() {
+    const requested = Array.from(campaignDeathMemory);
+    if (!requested.length) return { ok: true, reason: "" };
+    const write = persistCampaignDeathJournal(requested, true);
+    const verified = readCampaignDeathJournal();
+    if (verified.writable) {
+      requested.forEach(function (id) {
+        if (verified.pending.indexOf(id) >= 0) campaignDeathMemory.delete(id);
+      });
+    }
+    const unresolved = requested.some(function (id) { return campaignDeathMemory.has(id); });
+    return { ok: !unresolved, reason: unresolved ? (write.reason || verified.reason || "journal_write_unverified") : "" };
+  }
+
+  function removeCampaignDeathJournalEvent(eventId) {
+    campaignDeathMemory.delete(eventId);
+    const current = readCampaignDeathJournal();
+    if (!current.writable) return false;
+    if (current.pending.indexOf(eventId) < 0) return true;
+    const result = persistCampaignDeathJournal(current.pending.filter(function (id) { return id !== eventId; }), false);
+    if (result.ok) return true;
+    const verified = readCampaignDeathJournal();
+    return verified.writable && verified.pending.indexOf(eventId) < 0;
+  }
+
+  function campaignDeathPendingIds() {
+    const journal = readCampaignDeathJournal();
+    return uniqueCampaignDeathEvents((journal.pending || []).concat(Array.from(campaignDeathMemory)));
+  }
+
+  function campaignDeathJournalState() {
+    const journal = readCampaignDeathJournal();
+    return {
+      key: CAMPAIGN_DEATH_JOURNAL_KEY,
+      status: journal.status,
+      writable: journal.writable,
+      reason: journal.reason,
+      pendingEvents: campaignDeathPendingIds(),
+      unpersistedEvents: Array.from(campaignDeathMemory)
+    };
+  }
+
+  function campaignOutcome(ok, reason, changed) {
+    return { ok: !!ok, changed: !!changed, reason: reason || "", state: campaignState() };
+  }
+
+  function publishCampaignRecovery(outcome) {
+    if (!outcome || !Array.isArray(outcome.results) || typeof window.dispatchEvent !== "function") return;
+    const recovered = outcome.results.filter(function (entry) {
+      return entry && entry.status === "recovered" && entry.durable === true && entry.state && entry.state.writable === true &&
+        Array.isArray(entry.state.milestones) && entry.state.milestones.indexOf(entry.eventId) >= 0;
+    });
+    if (!recovered.length && !(outcome.unconfirmedPending > 0)) return;
+    try {
+      const EventCtor = window.CustomEvent || (typeof CustomEvent === "function" ? CustomEvent : null);
+      if (EventCtor) window.dispatchEvent(new EventCtor("dd-campaign-recovery", { detail: {
+        results: recovered,
+        pending: outcome.pending,
+        unconfirmedPending: outcome.unconfirmedPending,
+        unconfirmedEvents: outcome.unconfirmedEvents,
+        durablePendingEvents: outcome.durablePendingEvents,
+        unpersistedEvents: outcome.unpersistedEvents,
+        reason: outcome.reason
+      } }));
+    } catch (_) {}
+  }
+
+  function campaignDeathOutcome(eventId, ok, reason, changed, durable) {
+    const outcome = campaignOutcome(ok, reason, changed);
+    const journal = readCampaignDeathJournal();
+    outcome.eventId = eventId;
+    outcome.durable = !!durable || (journal.writable && journal.pending.indexOf(eventId) >= 0);
+    outcome.pending = !ok;
+    outcome.pendingDeathEvents = campaignDeathPendingIds();
+    outcome.deathJournalStatus = journal.status;
+    return outcome;
+  }
+
+  function recordCampaignEventNow(id) {
+    if (!CAMPAIGN_MILESTONES.has(id)) return campaignOutcome(false, "invalid_event", false);
+    const current = campaignSnapshot();
+    if (!current.writable) return campaignOutcome(false, current.reason || "read_only", false);
+    if (current.data.milestones.indexOf(id) >= 0) return campaignOutcome(true, "already_recorded", false);
+
+    const clearMatch = id.match(/^resident_clear_c([1-9])$/);
+    if (clearMatch) {
+      const index = Number(clearMatch[1]) - 1;
+      if (index > 0 && current.data.defeatedResidents.indexOf(CAMPAIGN_RESIDENTS[index - 1]) < 0) {
+        return campaignOutcome(false, "previous_resident_required", false);
+      }
+    } else if (id === "final_core_clear" && current.data.defeatedResidents.indexOf("traidor") < 0) {
+      return campaignOutcome(false, "traitor_required", false);
+    } else if (id === "secret_architect_clear" && current.data.milestones.indexOf("final_core_clear") < 0) {
+      return campaignOutcome(false, "final_core_required", false);
+    } else if ((id === "hub_invasion_repelled" || id === "invasion_circle1_echo") && current.data.defeatedResidents.length < 1) {
+      return campaignOutcome(false, "resident_required", false);
+    }
+
+    const next = current.data;
+    next.milestones.push(id);
+    if (!persistCampaignRecord(next)) return campaignOutcome(false, campaignMeta.reason || "save_conflict", false);
+    return campaignOutcome(true, "recorded", true);
+  }
+
+  function recoverPendingCampaignEvents(options) {
+    const silent = !!(options && options.silent);
+    if (campaignDeathRecoveryBusy) return { ok: false, recovered: 0, pending: campaignDeathPendingIds().length, reason: "recovery_in_progress", results: [] };
+    campaignDeathRecoveryBusy = true;
+    const resultById = new Map();
+    const cleanupBlocked = new Set();
+    let recovered = 0;
+    try {
+      flushCampaignDeathMemory();
+      for (let pass = 0; pass < CAMPAIGN_DEATH_MAX_EVENTS; pass++) {
+        const journal = readCampaignDeathJournal();
+        if (!journal.writable || !journal.pending.length) break;
+        let madeProgress = false;
+        journal.pending.slice().forEach(function (id) {
+          if (cleanupBlocked.has(id)) return;
+          const applied = recordCampaignEventNow(id);
+          if (applied.ok) {
+            if (applied.changed) recovered++;
+            const removed = removeCampaignDeathJournalEvent(id);
+            resultById.set(id, {
+              eventId: id,
+              status: applied.changed ? "recovered" : "confirmed",
+              changed: applied.changed,
+              durable: applied.state && applied.state.writable === true && Array.isArray(applied.state.milestones) && applied.state.milestones.indexOf(id) >= 0,
+              state: applied.state,
+              journalCleared: removed,
+              reason: removed ? applied.reason : "journal_cleanup_pending"
+            });
+            if (removed) madeProgress = true;
+            else cleanupBlocked.add(id);
+            if (applied.changed) madeProgress = true;
+          } else {
+            resultById.set(id, { eventId: id, status: "pending", changed: false, journalCleared: false, reason: applied.reason || "campaign_event_pending" });
+          }
+        });
+        if (!madeProgress) break;
+      }
+      const journal = readCampaignDeathJournal();
+      const pendingIds = uniqueCampaignDeathEvents((journal.pending || []).concat(Array.from(campaignDeathMemory)));
+      const unpersisted = Array.from(campaignDeathMemory);
+      const results = Array.from(resultById.values());
+      const confirmedIds = new Set(results.filter(function (entry) {
+        return entry && entry.durable === true && (entry.status === "recovered" || entry.status === "confirmed");
+      }).map(function (entry) { return entry.eventId; }));
+      const unconfirmedEvents = pendingIds.filter(function (id) { return !confirmedIds.has(id); });
+      let reason = "";
+      if (!journal.writable) reason = journal.reason || "journal_unavailable";
+      else if (unpersisted.length) reason = "journal_event_unverified";
+      else if (pendingIds.length) {
+        const unresolved = results.find(function (entry) { return entry.status === "pending"; });
+        reason = unresolved ? unresolved.reason : "campaign_event_pending";
+      }
+      const outcome = {
+        ok: journal.writable && pendingIds.length === 0 && unpersisted.length === 0,
+        recovered: recovered,
+        pending: pendingIds.length,
+        unconfirmedPending: unconfirmedEvents.length,
+        unconfirmedEvents: unconfirmedEvents,
+        durablePendingEvents: uniqueCampaignDeathEvents(journal.pending || []),
+        unpersisted: unpersisted.length,
+        unpersistedEvents: unpersisted,
+        reason: reason,
+        results: results
+      };
+      if (!silent) publishCampaignRecovery(outcome);
+      return outcome;
+    } finally {
+      campaignDeathRecoveryBusy = false;
+    }
+  }
+
+  function tickCampaignRecovery() {
+    const now = Date.now();
+    if (now < campaignDeathRecoveryNextAt) return { ok: true, skipped: true, pending: (campaignDeathJournalMeta.pending || []).length + campaignDeathMemory.size, reason: "throttled" };
+    campaignDeathRecoveryNextAt = now + 1000;
+    return recoverPendingCampaignEvents();
+  }
+
+  function campaignDeathEventForEntity(entity, accepted) {
+    if (accepted !== true || !entity || typeof entity !== "object" || entity.type !== "boss") return "";
+    if (entity.secretBoss === true) return "secret_architect_clear";
+    if (entity.final === true && entity.resident === "nucleo") return "final_core_clear";
+    const residentEvents = {
+      anden: "resident_clear_c1", magneta: "resident_clear_c2", bufe: "resident_clear_c3",
+      cajero: "resident_clear_c4", pogo: "resident_clear_c5", oficiante: "resident_clear_c6",
+      matarife: "resident_clear_c7", imitador: "resident_clear_c8", traidor: "resident_clear_c9"
+    };
+    return Object.prototype.hasOwnProperty.call(residentEvents, entity.resident) ? residentEvents[entity.resident] : "";
+  }
+
+  function recordCampaignDeathEvent(id) {
+    const current = campaignSnapshot();
+    if (current.writable && current.data.milestones.indexOf(id) >= 0) {
+      campaignDeathMemory.delete(id);
+      removeCampaignDeathJournalEvent(id);
+      return campaignDeathOutcome(id, true, "already_recorded", false, true);
+    }
+    campaignDeathMemory.add(id);
+    const recovery = recoverPendingCampaignEvents({ silent: true });
+    const after = campaignSnapshot();
+    const confirmed = after.writable && after.data.milestones.indexOf(id) >= 0;
+    if (confirmed) {
+      const item = recovery.results.find(function (entry) { return entry.eventId === id; });
+      return campaignDeathOutcome(id, true, item ? item.reason : "recorded", !!(item && item.changed), true);
+    }
+    const journal = readCampaignDeathJournal();
+    const durable = journal.writable && journal.pending.indexOf(id) >= 0;
+    const item = recovery.results.find(function (entry) { return entry.eventId === id; });
+    return campaignDeathOutcome(id, false, (item && item.reason) || recovery.reason || "campaign_event_pending", false, durable);
+  }
+
+  function recordCampaignEvent(eventId, entity, accepted) {
+    const id = typeof eventId === "string" ? eventId.trim() : "";
+    if (!CAMPAIGN_MILESTONES.has(id)) return campaignOutcome(false, "invalid_event", false);
+    if (CAMPAIGN_DEATH_EVENTS.has(id)) {
+      if (campaignDeathEventForEntity(entity, accepted) !== id) return campaignOutcome(false, "definitive_boss_death_required", false);
+      return recordCampaignDeathEvent(id);
+    }
+    return recordCampaignEventNow(id);
+  }
+
+  function campaignClaimResult(claimId, status, options) {
+    const messages = {
+      invalid_claim: "El identificador del premio no es válido.",
+      invalid_request: "La solicitud, el validador síncrono o los datos del premio no son válidos.",
+      unsafe_adapter: "No se concede el premio: falta un adaptador síncrono con recibos duraderos e idempotentes.",
+      invalid_reward: "Los datos del premio no son válidos o exceden el límite permitido.",
+      storage_unavailable: "No se pudo leer el guardado; no se ha concedido el premio.",
+      intent_unverified: "El registro previo del claim no pudo verificarse; no se ha intentado conceder el premio. Reintenta la recuperación.",
+      intent_not_saved: "No se pudo guardar el claim; no se ha concedido el premio.",
+      pending: "El claim sigue pendiente y no está confirmado; se puede recuperar con el recibo del propietario del premio.",
+      pending_confirmation: "El recibo confirma el premio, pero la confirmación del claim no se guardó. No lo vuelvas a conceder; recupera el claim.",
+      completed: "Premio aplicado y claim confirmado en almacenamiento.",
+      already_completed: "Este claim ya fue aplicado y confirmado; no se vuelve a pagar.",
+      reconciliation_required: "El claim está incompleto o es ambiguo; se requiere reconciliarlo con un recibo fiable.",
+      claim_conflict: "Este ID de claim ya está asociado a un premio distinto.",
+      claim_capacity_reached: "Se alcanzó el límite seguro de claims guardados.",
+      not_eligible: "El jugador no cumple la condición para reclamar este premio.",
+      validation_failed: "No se pudo validar de forma segura el derecho al premio.",
+      in_progress: "Este claim ya se está procesando."
+    };
+    return Object.assign({
+      ok: false,
+      claimId: claimId,
+      status: status,
+      confirmed: false,
+      rewardStatus: "not_applied",
+      duplicate: false,
+      retryable: false,
+      reason: status,
+      message: messages[status] || "El claim no pudo completarse; consulta su estado antes de reintentar."
+    }, options || {});
+  }
+
+  function campaignFindClaim(data, claimId) {
+    return data.claimJournal.find(function (entry) { return entry.id === claimId; }) || null;
+  }
+
+  function campaignClaimCompletionFits(data, claimId) {
+    try {
+      const projected = JSON.parse(JSON.stringify(data));
+      const target = campaignFindClaim(projected, claimId);
+      if (!target) return false;
+      target.status = "completed";
+      target.receipt = "x".repeat(CAMPAIGN_MAX_RECEIPT_CHARS - 2);
+      return JSON.stringify(projected).length <= CAMPAIGN_MAX_CHARS;
+    } catch (e) { return false; }
+  }
+
+  function campaignAdapterIsSafe(adapter) {
+    try {
+      return !!(campaignAdapterId(adapter) && adapter.idempotent === true && adapter.durableReceipts === true && adapter.synchronous === true &&
+        typeof adapter.getReceipt === "function" && typeof adapter.applyOnce === "function" &&
+        !campaignIsAsyncFunction(adapter.getReceipt) && !campaignIsAsyncFunction(adapter.applyOnce));
+    } catch (e) { return false; }
+  }
+
+  function campaignReadAdapterReceipt(adapter, claimId) {
+    try {
+      const result = adapter.getReceipt(claimId);
+      if (campaignIsThenable(result)) return { ok: false, reason: "async_adapter_not_supported" };
+      if (!campaignPlainObject(result) || result.durable !== true) return { ok: false, reason: "receipt_not_durable" };
+      if (result.status === "absent") return { ok: true, applied: false };
+      if (result.status !== "applied" && result.status !== "already_applied") return { ok: false, reason: "receipt_unavailable" };
+      if (result.receipt === undefined || result.receipt === null) return { ok: false, reason: "receipt_missing" };
+      const receiptData = campaignSafePayload(result.receipt, CAMPAIGN_MAX_RECEIPT_CHARS);
+      if (!receiptData) return { ok: false, reason: "receipt_invalid" };
+      return { ok: true, applied: true, receipt: receiptData.value, receiptText: receiptData.text };
+    } catch (e) { return { ok: false, reason: "receipt_lookup_failed" }; }
+  }
+
+  function campaignSameRequest(entry, adapterId, rewardData) {
+    return entry && entry.adapter === adapterId && entry.reward && campaignStableStringify(entry.reward) === rewardData.text;
+  }
+
+  function campaignFinalizeClaim(claimId, adapterId, rewardData, receipt, rewardStatus) {
+    let current = campaignSnapshot();
+    if (!current.writable) return campaignClaimResult(claimId, "pending_confirmation", { rewardStatus: rewardStatus || "applied", retryable: true, reason: current.reason || "storage_unavailable" });
+    let existing = campaignFindClaim(current.data, claimId);
+    if (!existing || existing.status === "legacy_ambiguous" || existing.adapter !== adapterId || campaignStableStringify(existing.reward) !== rewardData.text) {
+      return campaignClaimResult(claimId, "reconciliation_required", { rewardStatus: rewardStatus || "applied", retryable: false, reason: "claim_record_inconsistent" });
+    }
+    if (existing.status === "completed") {
+      return campaignClaimResult(claimId, "already_completed", { confirmed: true, rewardStatus: "applied", duplicate: true, receipt: existing.receipt, reason: "already_completed" });
+    }
+
+    const next = current.data;
+    const target = campaignFindClaim(next, claimId);
+    target.status = "completed";
+    target.receipt = receipt;
+    if (!persistCampaignRecord(next)) {
+      const saveReason = campaignMeta.reason || "confirmation_not_persisted";
+      current = campaignSnapshot();
+      existing = campaignFindClaim(current.data, claimId);
+      if (current.writable && existing && existing.status === "completed" && existing.adapter === adapterId && campaignStableStringify(existing.reward) === rewardData.text) {
+        return campaignClaimResult(claimId, "already_completed", { confirmed: true, rewardStatus: "applied", duplicate: true, receipt: existing.receipt, reason: "already_completed" });
+      }
+      return campaignClaimResult(claimId, "pending_confirmation", { rewardStatus: rewardStatus || "applied", retryable: true, reason: saveReason });
+    }
+
+    current = campaignSnapshot();
+    existing = campaignFindClaim(current.data, claimId);
+    if (!current.writable || !existing || existing.status !== "completed" || existing.adapter !== adapterId || campaignStableStringify(existing.reward) !== rewardData.text) {
+      return campaignClaimResult(claimId, "pending_confirmation", { rewardStatus: rewardStatus || "applied", retryable: true, reason: current.reason || "confirmation_not_verified" });
+    }
+    return campaignClaimResult(claimId, "completed", { ok: true, confirmed: true, rewardStatus: "applied", receipt: existing.receipt, reason: "completed" });
+  }
+
+  function settlePendingCampaignClaim(claimId, adapter) {
+    if (campaignSettling.has(claimId)) return campaignClaimResult(claimId, "in_progress", { retryable: true, reason: "claim_in_progress" });
+    campaignSettling.add(claimId);
+    try {
+      let current = campaignSnapshot();
+      if (!current.writable) return campaignClaimResult(claimId, "pending", { retryable: true, reason: current.reason || "storage_unavailable" });
+      let entry = campaignFindClaim(current.data, claimId);
+      if (!entry) return campaignClaimResult(claimId, "reconciliation_required", { reason: "claim_record_missing" });
+      if (entry.status === "legacy_ambiguous") return campaignClaimResult(claimId, "reconciliation_required", { reason: entry.reason || "legacy_claim_ambiguous" });
+      const adapterId = campaignAdapterId(adapter);
+      if (!campaignAdapterIsSafe(adapter) || adapterId !== entry.adapter) return campaignClaimResult(claimId, "pending", { retryable: true, reason: "safe_adapter_unavailable" });
+      const rewardData = campaignSafePayload(entry.reward, CAMPAIGN_MAX_REWARD_CHARS);
+      if (!rewardData || !campaignPlainObject(rewardData.value)) return campaignClaimResult(claimId, "reconciliation_required", { reason: "saved_reward_invalid" });
+
+      if (entry.status === "completed") {
+        const savedReceipt = campaignSafePayload(entry.receipt, CAMPAIGN_MAX_RECEIPT_CHARS);
+        const completedReceipt = campaignReadAdapterReceipt(adapter, claimId);
+        if (!completedReceipt.ok) return campaignClaimResult(claimId, "reconciliation_required", { retryable: true, reason: completedReceipt.reason });
+        if (completedReceipt.applied) {
+          if (!savedReceipt || savedReceipt.text !== completedReceipt.receiptText) return campaignClaimResult(claimId, "reconciliation_required", { reason: "owner_campaign_receipt_mismatch" });
+          return campaignClaimResult(claimId, "already_completed", { confirmed: true, rewardStatus: "applied", duplicate: true, receipt: completedReceipt.receipt, reason: "already_completed" });
+        }
+        // A campaign record that says "completed" but whose durable owner says
+        // "absent" is inconsistent. Demote it to a recoverable intent first;
+        // applyOnce is safe here only because the adapter contract is idempotent.
+        const recovery = current.data;
+        const target = campaignFindClaim(recovery, claimId);
+        target.status = "pending";
+        delete target.receipt;
+        if (!persistCampaignRecord(recovery)) return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "not_applied", reason: campaignMeta.reason || "claim_reopen_not_persisted" });
+        current = campaignSnapshot();
+        entry = campaignFindClaim(current.data, claimId);
+        if (!current.writable || !entry || entry.status !== "pending") return campaignClaimResult(claimId, "pending", { retryable: true, reason: current.reason || "claim_reopen_not_verified" });
+      }
+
+      let ownerReceipt = campaignReadAdapterReceipt(adapter, claimId);
+      if (!ownerReceipt.ok) return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "unknown", reason: ownerReceipt.reason });
+      if (!ownerReceipt.applied) {
+        if (!campaignClaimCompletionFits(current.data, claimId)) return campaignClaimResult(claimId, "pending", { retryable: false, rewardStatus: "not_applied", reason: "claim_completion_size_limit" });
+        let applied;
+        try { applied = adapter.applyOnce(claimId, JSON.parse(JSON.stringify(entry.reward))); }
+        catch (e) { return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "unknown", reason: "award_call_failed" }); }
+        if (campaignIsThenable(applied)) return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "unknown", reason: "async_adapter_not_supported" });
+        let applyReceipt = null;
+        try {
+          if (!campaignPlainObject(applied) || applied.durable !== true) return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "unknown", reason: "award_result_not_durable" });
+          if (applied.status !== "applied" && applied.status !== "already_applied") {
+            return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: applied.status === "not_applied" ? "not_applied" : "unknown", reason: "award_not_confirmed" });
+          }
+          applyReceipt = applied.receipt === undefined || applied.receipt === null ? null : campaignSafePayload(applied.receipt, CAMPAIGN_MAX_RECEIPT_CHARS);
+        } catch (e) { return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "unknown", reason: "award_result_invalid" }); }
+        if (!applyReceipt) return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "unknown", reason: "award_receipt_missing" });
+        ownerReceipt = campaignReadAdapterReceipt(adapter, claimId);
+        if (!ownerReceipt.ok) return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "applied", reason: ownerReceipt.reason });
+        if (!ownerReceipt.applied) return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "applied", reason: "owner_receipt_not_confirmed" });
+        if (ownerReceipt.receiptText !== applyReceipt.text) return campaignClaimResult(claimId, "pending", { retryable: true, rewardStatus: "applied", reason: "owner_receipt_mismatch" });
+      }
+      return campaignFinalizeClaim(claimId, adapterId, rewardData, ownerReceipt.receipt, "applied");
+    } finally {
+      campaignSettling.delete(claimId);
+    }
+  }
+
+  function awardOnce(claimId, request) {
+    const id = typeof claimId === "string" ? claimId.trim() : "";
+    if (!campaignClaimId(id)) return campaignClaimResult(id, "invalid_claim", { reason: "invalid_claim" });
+    if (!campaignPlainObject(request) || !campaignPlainObject(request.reward) || typeof request.validate !== "function") {
+      return campaignClaimResult(id, "invalid_request", { reason: "validator_and_reward_required" });
+    }
+    if (campaignIsAsyncFunction(request.validate)) return campaignClaimResult(id, "invalid_request", { reason: "synchronous_validator_required" });
+    const adapter = request.adapter, adapterId = campaignAdapterId(adapter);
+    if (!campaignAdapterIsSafe(adapter)) return campaignClaimResult(id, "unsafe_adapter", { reason: "durable_idempotent_adapter_required" });
+    const rewardData = campaignSafePayload(request.reward, CAMPAIGN_MAX_REWARD_CHARS);
+    if (!rewardData || !campaignPlainObject(rewardData.value)) return campaignClaimResult(id, "invalid_reward", { reason: "reward_payload_invalid" });
+
+    let current = campaignSnapshot();
+    if (!current.writable) return campaignClaimResult(id, "storage_unavailable", { retryable: true, reason: current.reason || "read_only" });
+    let existing = campaignFindClaim(current.data, id);
+    if (existing) {
+      if (existing.status === "legacy_ambiguous") return campaignClaimResult(id, "reconciliation_required", { reason: existing.reason || "legacy_claim_ambiguous" });
+      if (!campaignSameRequest(existing, adapterId, rewardData)) return campaignClaimResult(id, "claim_conflict", { reason: "claim_id_reused_with_different_reward" });
+      return settlePendingCampaignClaim(id, adapter);
+    }
+    if (current.data.claims.indexOf(id) >= 0) return campaignClaimResult(id, "reconciliation_required", { reason: "claim_without_journal" });
+    if (current.data.claims.length >= CAMPAIGN_MAX_CLAIMS || current.data.claimJournal.length >= CAMPAIGN_MAX_CLAIMS) return campaignClaimResult(id, "claim_capacity_reached", { reason: "claim_capacity_reached" });
+    if (campaignClaimCreating.has(id)) return campaignClaimResult(id, "in_progress", { retryable: true, reason: "claim_creation_in_progress" });
+
+    campaignClaimCreating.add(id);
+    try {
+      let entitled = false;
+      try { entitled = request.validate(JSON.parse(JSON.stringify(current.data))) === true; }
+      catch (e) { return campaignClaimResult(id, "validation_failed", { reason: "entitlement_validator_failed" }); }
+      if (!entitled) return campaignClaimResult(id, "not_eligible", { reason: "entitlement_not_valid" });
+
+      // Persist an intent before any external reward side effect. A failed or
+      // unverified write never reaches applyOnce; a verified pending intent is
+      // recoverable through the adapter receipt protocol after an interruption.
+      const next = current.data;
+      next.claims.push(id);
+      next.claimJournal.push({ id: id, adapter: adapterId, reward: rewardData.value, status: "pending" });
+      if (!campaignClaimCompletionFits(next, id)) return campaignClaimResult(id, "intent_not_saved", { retryable: false, reason: "claim_completion_size_limit" });
+      if (!persistCampaignRecord(next)) {
+        const uncertain = campaignMeta.reason === "storage_write_unverified" || campaignMeta.reason === "storage_unavailable";
+        return campaignClaimResult(id, uncertain ? "intent_unverified" : "intent_not_saved", { retryable: true, reason: campaignMeta.reason || "save_conflict" });
+      }
+      return settlePendingCampaignClaim(id, adapter);
+    } finally {
+      campaignClaimCreating.delete(id);
+    }
+  }
+
+  function recoverPendingClaims(resolveAdapter) {
+    if (typeof resolveAdapter !== "function") return { ok: false, recovered: 0, pending: 0, unresolved: 0, reason: "adapter_resolver_required", results: [] };
+    const current = campaignSnapshot();
+    if (!current.writable) return { ok: false, recovered: 0, pending: 0, unresolved: 0, reason: current.reason || "read_only", results: [] };
+    const pending = current.data.claimJournal.filter(function (entry) { return entry.status === "pending" || entry.status === "completed"; });
+    const results = [];
+    pending.forEach(function (entry) {
+      let adapter = null;
+      try { adapter = resolveAdapter(entry.adapter); } catch (e) {}
+      if (campaignIsThenable(adapter)) adapter = null;
+      results.push(adapter
+        ? settlePendingCampaignClaim(entry.id, adapter)
+        : campaignClaimResult(entry.id, "pending", { retryable: true, reason: "safe_adapter_unavailable" }));
+    });
+    const after = campaignSnapshot();
+    const pendingCount = after.data.claimJournal.filter(function (entry) { return entry.status === "pending"; }).length;
+    const unresolvedIds = new Set(after.data.claimJournal.filter(function (entry) { return entry.status === "legacy_ambiguous"; }).map(function (entry) { return entry.id; }));
+    results.forEach(function (result) { if (!result.confirmed && result.status !== "already_completed") unresolvedIds.add(result.claimId); });
+    const unresolvedCount = unresolvedIds.size;
+    const recovered = results.filter(function (result) { return result.confirmed && !result.duplicate; }).length;
+    return {
+      ok: after.writable && pendingCount === 0 && unresolvedCount === 0,
+      recovered: recovered,
+      pending: pendingCount,
+      unresolved: unresolvedCount,
+      reason: !after.writable ? after.reason : (unresolvedCount ? "claims_require_reconciliation" : (pendingCount ? "pending_claims_remain" : "")),
+      results: results
+    };
+  }
+
+  function campaignRequirement(index, options) {
+    if (!Number.isInteger(index) || index < 0 || index > 9) return "Selección de círculo no válida.";
+    if (!state.active) return "El Refugio debe estar activo para iniciar un círculo.";
+    const current = campaignSnapshot();
+    if (!current.writable) return "El progreso de campaña está en solo lectura; no se puede confirmar un descenso.";
+    if (current.data.unlockedCircles.indexOf(index) < 0) {
+      if (index === 9) return "Derrota al Traidor del círculo IX para abrir Núcleo Final.";
+      return "Derrota al Residente del círculo anterior para desbloquear este círculo.";
+    }
+    if (index > 0 && current.data.defeatedResidents.indexOf(CAMPAIGN_RESIDENTS[index - 1]) < 0) {
+      return index === 9 ? "Derrota al Traidor del círculo IX para abrir Núcleo Final." : "Derrota al Residente del círculo anterior para desbloquear este círculo.";
+    }
+    if (options && options.commit) {
+      if (campaignBusy || state.transitioning || state.raidActive || (state.invasion && state.invasion.active)) return "Hay otra transición activa en el Refugio.";
+      try {
+        const cine = window.DD_CINE;
+        if (cine && typeof cine.isBlocking === "function" && cine.isBlocking()) return "Espera a que termine la cinemática actual.";
+        const ui = window.DD_UI;
+        if (ui && typeof ui.isModalOpen === "function" && ui.isModalOpen()) return "Cierra el panel actual antes de confirmar el descenso.";
+        if (ui && typeof ui.getState === "function") {
+          const uiState = ui.getState();
+          if (uiState && uiState.busy) return "Espera a que termine la acción actual.";
+        }
+      } catch (e) { return "No se pudo verificar el estado seguro del Refugio."; }
+    }
+    return "";
+  }
+
+  function canEnterCircle(index, options) {
+    return campaignRequirement(index, options) === "";
+  }
+
+  function startCampaignFromHub(index) {
+    const missing = campaignRequirement(index, { commit: true });
+    if (missing) return { ok: false, reason: "blocked", message: missing };
+    return { ok: false, reason: "run_bridge_unavailable", message: "El arranque de campaña no está disponible hasta integrar el puente del bloque B." };
+  }
+
+  function returnToHubFromMilestone(milestoneId) {
+    const id = typeof milestoneId === "string" ? milestoneId.trim() : "";
+    if (!CAMPAIGN_RETURN_MILESTONES.has(id)) return { ok: false, reason: "invalid_milestone", message: "Ese hito no permite volver al Refugio." };
+    const current = campaignSnapshot();
+    if (!current.writable) return { ok: false, reason: current.reason || "read_only", message: "El progreso no está disponible." };
+    if (current.data.milestones.indexOf(id) < 0) return { ok: false, reason: "milestone_not_recorded", message: "El hito todavía no está registrado." };
+    return { ok: false, reason: "return_bridge_unavailable", message: "El retorno de campaña no está disponible hasta integrar el puente del bloque D." };
+  }
+
   const zones={salon:['dj','mix'],habitacion:['bedroom','upgrades','keepsake'],arsenal:['armory','practice'],archivo:['map','ledger'],taller:['workshop'],residentes:['bar','armorer'],descanso:['rest'],galeria:['gallery'],acceso:['prepare','descent']};
   const voices={
     dj:['TEMPO','dialogue_portrait_dj',['Escucha la sala antes de bajar. Aquí puedes dejar pasar un compás.','¿Oyes la diferencia? La cabina escucha de vuelta.','Hoy puedes quedarte junto a los altavoces. No hace falta decir nada.']],
@@ -17914,6 +19129,7 @@ window.DD_HUB_RANGE = function (layout) {
       window.__DD_BRIDGE.setPaused(true);
     }
     record.load();galleryPage=ledgerPage=0;padHeld=true;pendingPad=null;state.nearStation=null;
+    recordCampaignEvent("first_hub_visit");
     if(window.DD_UI){window.DD_UI.hideMainMenu();window.DD_UI.showDialogue('TEMPO',window.DD_UI.readProgress().history.length?'Bienvenido de vuelta. Tu registro espera en la galería.':'Escucha. La cabina, la barra y el taller están abiertos.',5.2);}
     // Cama musical del Refugio (pista del club en fundido). Se agenda con
     // retraso: enterGame() para la música del menú al validar el arranque y
@@ -18101,6 +19317,17 @@ window.DD_HUB_RANGE = function (layout) {
     isActive: function () { return state.active; },
     enter,
     exitToRun,
+    getCampaignState: campaignState,
+    canEnterCircle,
+    missingRequirement: campaignRequirement,
+    recordCampaignEvent,
+    recoverPendingCampaignEvents,
+    tickCampaignRecovery,
+    getCampaignDeathJournalState: campaignDeathJournalState,
+    awardOnce,
+    recoverPendingClaims,
+    startCampaignFromHub,
+    returnToHubFromMilestone,
     inspectorOpen:()=>!!kit?.open,
     drawLocator,
     // Read-only coordinates for wayfinding and integration checks, no travel API.
@@ -18128,6 +19355,9 @@ window.DD_HUB_RANGE = function (layout) {
       };
     }
   });
+  window.addEventListener("focus", function () { recoverPendingCampaignEvents(); }, { passive: true });
+  // Reconcile durable death events on load, before the player can choose a run.
+  recoverPendingCampaignEvents();
 })();
 
   </script>
@@ -20489,6 +21719,8 @@ window.DD_HUB_RANGE = function (layout) {
     ],
     PERMANENT: [
       { key: "dd_refuge_record_v1", label: "Restauraciones y encuentros del Refugio" },
+      { key: "dd_campaign_progress_v1", label: "Progreso de campaña" },
+      { key: "dd_campaign_death_journal_v1", label: "Derrotas de campaña pendientes" },
       { key: "dd_appearance_v1", label: "Aspecto seleccionado" },
       { key: "dmodisco_currency_v1", label: "Fichas" },
       { key: "dmodisco_upgrades_v1", label: "Mejoras compradas" },
