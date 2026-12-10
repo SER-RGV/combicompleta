@@ -239,7 +239,7 @@ cf473f5d10d1557b901f827097dc29f7c8fd7c154fbaf6dcfc4f1f2aee9eb56b  DEADBEAT24.htm
 
 Previo a P1 (FASE 01): `13193ab5ef7e91462f7a6ac3fb90d37205a1f64049b9ad69744f8ee89e34f360`
 Tras la primera revisión (commit `a596d64`): `8f893c1e15728a9b098e6e7b174516bc521e55ccd260efa237432646a8f42447`
-Tras la revisión de correcciones (commit `PENDIENTE_HASH`): `cf473f5d10d1557b901f827097dc29f7c8fd7c154fbaf6dcfc4f1f2aee9eb56b`
+Tras la revisión de correcciones (commit `efc5bbe`): `cf473f5d10d1557b901f827097dc29f7c8fd7c154fbaf6dcfc4f1f2aee9eb56b`
 
 Ver `docs/DEADBEAT_DISCO_FASE_02_SHA256SUMS.txt`.
 
