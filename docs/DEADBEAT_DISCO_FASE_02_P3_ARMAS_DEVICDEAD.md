@@ -371,7 +371,7 @@ paso.
 |---|---|
 | Rama | `arena/cc4231e7-combicompleta` |
 | Commit de partida | `dde7024` |
-| Commit de P3 | ver `git log` al final de este informe (se rellena al commitear) |
+| Commit de P3 | `d2ea07a` — «FASE 02 - P3: transferir los seis comportamientos de armas de DEVICDEAD» |
 | Publicación | `git push origin arena/cc4231e7-combicompleta` |
 | Pull request | el de la sesión (no se abre una nueva PR para P3) |
 
