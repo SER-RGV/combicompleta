@@ -6605,6 +6605,18 @@ function ddMeleeState() {
   if (!ye.melee71) ye.melee71 = { attack: null, comboIdx: -1, comboT: 0, stingerCd: 0, launchCd: 0 };
   return ye.melee71;
 }
+/* Deja el combate cuerpo a cuerpo en reposo. Vive aquí (y no en el puente de
+   QA) porque el fin de partida también lo necesita: `resetCombat` y `fp` llaman
+   a la misma función, no hay dos limpiezas distintas. */
+function ddMeleeResetState() {
+  if (!ye) return false;
+  const st = ye.melee71;
+  if (st) { st.attack = null; st.comboT = 0; st.comboIdx = -1; st.stingerCd = 0; st.launchCd = 0; }
+  ye.rollT = 0; ye.rollCD = 0; ye.rollElapsed = 0;
+  try { const R = ddResonanceState(); R.t = 0; R.charge = 0; } catch (e) {}
+  ddMeleePointer71 = false; ddMeleePressed71 = false;
+  return true;
+}
 function ddMeleeArmed() {
   const wid = Yo && Yo.weapon;
   const meta = (ja && wid && ja[wid]) || {};
@@ -11989,6 +12001,10 @@ function ddAttackSlow(){
     // Let it finish rewards, persistence and summary before presenting the UI.
     const ddOriginalEndRun = fp;
     fp = function () {
+      /* El ataque cuerpo a cuerpo vive en el jugador y `fp` no lo tocaba: morir o
+         abandonar a mitad de un tajo dejaba `attack` colgado, sin avanzar, hasta
+         la partida siguiente. Se deja el combate en reposo ANTES de cerrar. */
+      try { if (window.__DD_BRIDGE && window.__DD_BRIDGE.resetCombat) window.__DD_BRIDGE.resetCombat(); } catch (e) {}
       const result = ddOriginalEndRun.apply(this, arguments);
       try {
         if (window.DD_UI && window.DD_UI.showResults) {
@@ -12096,11 +12112,7 @@ function ddAttackSlow(){
       /* QA · FASE 02 P2: deja el combate transferido en reposo (sin ataque, sin
          recargas y sin ventana de combo) para que cada prueba parta igual. */
       resetCombat: function () {
-        const st = ye && ye.melee71;
-        if (st) { st.attack = null; st.comboT = 0; st.comboIdx = -1; st.stingerCd = 0; st.launchCd = 0; }
-        ye.rollT = 0; ye.rollCD = 0; ye.rollElapsed = 0;
-        const R = ddResonanceState(); R.t = 0; R.charge = 0;
-        ddMeleePointer71 = false; ddMeleePressed71 = false;
+        ddMeleeResetState();
         return true;
       },
       debugPlaceEnemy: function (index, x, y) {
@@ -12178,6 +12190,14 @@ function ddAttackSlow(){
                  armor: S.armor.length, armorList: S.armor.map(r => ({ t: +r.t.toFixed(3) })),
                  lastBoom: S.lastBoom || null, boomLog: (S.boomLog || []).slice(),
                  stats: Object.assign({}, S.stats) };
+      },
+      /* QA · FASE 02 P3.2: termina la partida por la ruta ÚNICA del motor
+         (`fp`), la misma que usan muerte, rendición y victoria. No es una ruta
+         paralela: permite auditar qué estado sobrevive al fin de partida. */
+      debugEndRun: function (won) {
+        if (typeof fp !== "function" || !U) return null;
+        try { fp(!!won); } catch (e) { return { error: String(e && e.message).slice(0, 120) }; }
+        return { running: !!U, dead: !!Mr };
       },
       /* QA · FASE 02 P3.1: arranca una PARTIDA NUEVA de verdad. `startRun()` sólo
          actúa si no hay partida viva, así que no sirve para simular "Nueva
