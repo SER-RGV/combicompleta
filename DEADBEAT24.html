@@ -12191,6 +12191,22 @@ function ddAttackSlow(){
                  lastBoom: S.lastBoom || null, boomLog: (S.boomLog || []).slice(),
                  stats: Object.assign({}, S.stats) };
       },
+      /* QA · FASE 04 P4.0: crea una diana con vida elegida sobre el array REAL
+         `Ta`, usando el spawner nativo y clavándola. Necesario para medir DPS:
+         los enemigos del círculo 1 tienen 1 hp y mueren al primer impacto, así
+         que no permiten cronometrar el daño de un arma. Sólo para medición. */
+      debugDummyTarget: function (x, y, hp) {
+        if (typeof iu !== "function") return null;
+        if (!iu(true, "dancer", { x: Number(x), y: Number(y) }, true)) return null;
+        const e = Ta[Ta.length - 1];
+        if (!e) return null;
+        e.hp = Number.isFinite(hp) ? Number(hp) : 10000;
+        e.maxHp = e.hp;
+        e.ddFreeze71 = true;
+        e.x = Number(x); e.y = Number(y);
+        e.prevX71 = e.x; e.prevY71 = e.y;
+        return { index: Ta.indexOf(e), hp: e.hp, x: e.x, y: e.y };
+      },
       /* QA · FASE 02 P3.2: termina la partida por la ruta ÚNICA del motor
          (`fp`), la misma que usan muerte, rendición y victoria. No es una ruta
          paralela: permite auditar qué estado sobrevive al fin de partida. */
