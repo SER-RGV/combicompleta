@@ -10,7 +10,7 @@
    =========================================================================== */
 'use strict';
 const H = require('./p41_harness.js');
-const { B } = H;
+const { B, archHits } = H;
 const S = H.suite('FASE 04 · P4.1 · BALANZA');
 const t = S.mide;
 const med = H.med;
@@ -129,18 +129,25 @@ t('BAL-4. Esquivar reduce el castigo del hostigador (8 s, 5 medidas)', () => {
       const p = B.debugPlayerState();
       if (!loose('charger', p.x + 150, p.y)) continue;
       const home = { x: p.x, y: p.y };
+      const h0 = archHits('charger');
       const r = soak(480, home, modo === 'esquiva' ? (k, q) => {
         /* Ida y venida perpendicular: 1,5 ciclos por segundo, 160 u. */
         const y = home.y + Math.sin((k / 60) * Math.PI * 3) * 160;
         if (Math.hypot(q.x - home.x, q.y - y) > 0.5) B.debugTeleportPlayer(home.x, y);
       } : null);
-      (modo === 'quieto' ? quieto : esquiva).push(r.vidas);
+      /* Se mide el GOLPE DEL ARQUETIPO, no las vidas: al esquivar teleportando
+         el jugador acaba rozando a otros enemigos del director (`causes.contact`)
+         y las vidas mezclan las dos cosas. Medido: quieto 2 golpes del
+         hostigador / 2 vidas; esquivando 0 golpes del hostigador / 3 vidas de
+         contacto. Con vidas la prueba decía "esquivar no reduce" cuando el
+         hostigador no acertaba NI UNA vez. */
+      (modo === 'quieto' ? quieto : esquiva).push(archHits('charger') - h0);
     }
   }
   try { B.debugInvuln(true); } catch (e) {}
   return {
-    quieto: { mediana: med(quieto), muestras: quieto },
-    esquiva: { mediana: med(esquiva), muestras: esquiva },
+    quieto: { golpes_del_hostigador: med(quieto), muestras: quieto },
+    esquiva: { golpes_del_hostigador: med(esquiva), muestras: esquiva },
     reduce: med(esquiva) < med(quieto)
   };
 });
