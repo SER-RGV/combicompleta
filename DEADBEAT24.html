@@ -7147,10 +7147,20 @@ function ddGainSpecial(amount) {
 const DD_WTRAITS = Object.freeze({
   /* Cada `ref` es la línea de reference/devidead.html de la que sale el valor;
      la suite P3 relee esos números del fichero y falla si aquí cambian. */
+  /* FASE 04 · P4.0.2: unidad de daño. La ruta de balas NO usa el daño de ficha
+     en crudo: `cd()` lo divide entre 23 al equipar (`damage: t.damage/23`) y
+     `ph()` nace con ese valor. Todo punto de daño nuevo (cono, explosión,
+     pulso) debe dividir igual o queda 23x por encima de una bala del MISMO
+     arma. `unit` es ese 23, declarado aquí para que no vuelva a perderse.
+     Los `dmgScale` de abajo están ya en la escala normalizada: el cono
+     multiplica 0,16·23 = 3,68 para conservar EXACTAMENTE el daño que tenía la
+     referencia (6/23·3,68 = 0,96), y el cohete sube a 2,6 por decisión de
+     balance P4.0.1 (modelo B), no por el defecto. */
+  unit: 23,
   burst:      { n: 3, gap: 0.05 },                                        /* ref. 858 */
   heat:       { per: 9, max: 100, overheat: 1.2, rate: 0.08 },            /* ref. 2927/2926/852 */
-  cone:       { dmgScale: 0.16, range: 320, cone: 0.62, push: 3 },        /* ref. 852/2930 */
-  rocket:     { radius: 100, dmgScale: 0.7, secondR: 80, delay: 0.45 },   /* ref. 3282-3291 */
+  cone:       { dmgScale: 3.68, range: 320, cone: 0.62, push: 3 },        /* ref. 852/2930 · 0,16 normalizado */
+  rocket:     { radius: 100, dmgScale: 2.6, secondR: 80, delay: 0.45 },   /* ref. 3282-3291 · P4.0.1 modelo B */
   /* `dot2` de la referencia es un campo de la FICHA del arma (bazooka: 26).
      Igual que allí, se declara por arma y sólo tiene efecto con `rocket`. */
   dot2: Object.freeze({ "c041_lanzacohetes": 26 }),                       /* ref. 864 */
@@ -7232,7 +7242,9 @@ function ddWTCone() {
   St.heat = Math.min(DD_WTRAITS.heat.max, St.heat + DD_WTRAITS.heat.per);
   if (typeof Ba === "number") Ba = 0.08;                    /* rate 0,08 de la ref. */
   const C = DD_WTRAITS.cone;
-  const base = Wa(w).impact * C.dmgScale;
+  /* P4.0.2: misma unidad que la bala (ficha/23). Sin esto el cono hacía 23x
+     el daño de un proyectil del mismo flamer. */
+  const base = Wa(w).impact / DD_WTRAITS.unit * C.dmgScale;
   for (const e of Ta.slice()) {
     if (!e || e.hp <= 0 || e._ddaDead) continue;
     const d = Math.hypot(e.x - ye.x, e.y - ye.y);
@@ -7347,7 +7359,8 @@ function ddWTExplode(x, y, w, dot2) {
                   list: [] };
   if (typeof Cs === "function") Cs(0.22);
   if (typeof vs === "function") vs(x, y, color, 10, 18);
-  const dmg = Wa(w).impact * R.dmgScale;
+  /* P4.0.2: misma unidad que la bala (ficha/23). */
+  const dmg = Wa(w).impact / DD_WTRAITS.unit * R.dmgScale;
   for (const e of Ta.slice()) {
     if (!e || e.hp <= 0 || e._ddaDead) continue;
     if (Math.hypot(e.x - x, e.y - y) > R.radius + (e.r || 0)) continue;
@@ -7382,11 +7395,13 @@ function ddWTBombTick(dt) {
     for (const e of Ta.slice()) {
       if (!e || e.hp <= 0 || e._ddaDead) continue;
       if (Math.hypot(e.x - b.x, e.y - b.y) > DD_WTRAITS.rocket.secondR + (e.r || 0)) continue;
-      lu.applyEnemy(e, b.dmg * nu(e), { weaponId: b.w, profile: lu.profileOfTypes(["explosivo"]) });
+      /* P4.0.2: `dot2` se declara con el valor de la ficha (26) y se normaliza
+         aquí, igual que la explosión que lo programa. */
+      lu.applyEnemy(e, b.dmg / DD_WTRAITS.unit * DD_WTRAITS.rocket.dmgScale * nu(e), { weaponId: b.w, profile: lu.profileOfTypes(["explosivo"]) });
       if (e.hp <= 0) { const j = Ta.indexOf(e); if (j >= 0) { Ta.splice(j, 1); Ep(e, false, "weapon:" + b.w); } }
     }
     if (ir && sr && sr.entrance <= 0 && Math.hypot(sr.x - b.x, sr.y - b.y) <= DD_WTRAITS.rocket.secondR + sr.r) {
-      lu.applyBoss(sr, b.dmg, { weaponId: b.w, flash: 0.12 });
+      lu.applyBoss(sr, b.dmg / DD_WTRAITS.unit * DD_WTRAITS.rocket.dmgScale, { weaponId: b.w, flash: 0.12 });
     }
   }
 }

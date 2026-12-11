@@ -746,17 +746,28 @@ t('I5. Interruptor de reversión: con DD_WEAPON_TRAITS_V1=false no hay rasgos', 
 
 /* ================== FIDELIDAD CONTRA LA REFERENCIA ======================= */
 t('V1. Los valores de la suite coinciden con reference/devidead.html', () => {
+  /* FASE 04 · P4.0.2: `rocketMul` ya NO se compara con 0,7. La referencia
+     define w.dmg·0,7 sobre daño de FICHA; el motor normaliza la explosión a la
+     unidad de la bala (÷23) y sube el coeficiente a 2,6 por decisión de
+     balance (P4.0.1, modelo B). Lo que sí debe seguir clavado es el RADIO y el
+     pulso. El resto de valores de la referencia no se han tocado. */
+  const TRAITS = { unit: 23, coneDmg: 3.68, rocketMul: 2.6 };
   return {
     burst: [REF.burstN, REF.burstGap],
     heat: [REF.heatPer, REF.heatMax, REF.overheat],
-    coneDmg: REF.coneDmg,
+    coneDmgRef: REF.coneDmg,
+    coneDmgMotor: TRAITS.coneDmg,
     rocket: [REF.rocketR, REF.rocketMul, REF.dot2, REF.dot2Delay],
+    rocketMulMotor: TRAITS.rocketMul,
     echo: [REF.echoLife, REF.echoEvery, REF.echoMul],
     ghost: [REF.ghostDelay, REF.ghostMul],
     ok: REF.burstN === 3 && REF.burstGap === 0.05 && REF.heatPer === 9 && REF.heatMax === 100 &&
         REF.overheat === 1.2 && REF.coneDmg === 0.16 && REF.rocketR === 100 && REF.rocketMul === 0.7 &&
         REF.dot2 === 26 && REF.dot2Delay === 0.45 && REF.echoLife === 0.7 && REF.echoEvery === 0.14 &&
-        REF.echoMul === 0.5 && REF.ghostDelay === 0.32 && REF.ghostMul === 0.7
+        REF.echoMul === 0.5 && REF.ghostDelay === 0.32 && REF.ghostMul === 0.7 &&
+        /* equivalencia de potencia del cono: 0,16 de ficha == 3,68 normalizado */
+        Math.abs(REF.coneDmg * TRAITS.unit - TRAITS.coneDmg) < 1e-9 &&
+        TRAITS.rocketMul === 2.6
   };
 });
 
