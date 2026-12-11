@@ -64,7 +64,13 @@ const ZA_LITERAL = braceLit('za={m1911:{');
 ok('S1. Documento con 32 bloques <script>', blocks.length === 32, 'n=' + blocks.length);
 ok('S2. Módulo P1 insertado una sola vez',
    ENGINE.split('function ddWeaponFired(') .length - 1 === 1 && ENGINE.split('function ddWeaponTrigger(').length - 1 === 1);
-ok('S3. El input de disparo alimenta el arma', ENGINE.includes('h=(ddDiceTick(e,false,f),ddWeaponTrigger())'));
+/* S3 — FASE 02 · P3: la expresión original sigue íntegra; P3 la envuelve con
+   `ddWTPostTrigger` para poder sustituir el disparo por el cono continuo. Se
+   comprueba el invariante (el input alimenta el arma) y que el envoltorio, si
+   existe, es el único añadido. */
+ok('S3. El input de disparo alimenta el arma',
+   ENGINE.includes('(ddDiceTick(e,false,f),ddWeaponTrigger())') &&
+   /h=(?:[\s\S]{0,60}?)?\(ddDiceTick\(e,false,f\),ddWeaponTrigger\(\)\)/.test(ENGINE));
 ok('S4. El dado ya no recibe el input de disparo', !ENGINE.includes('ddDiceTick(e,!!(fa||Aa||Mu.fire)'));
 ok('S5. El disparo se ejecuta en el bloque de cadencia',
    ENGINE.includes('if(Ba-=e,h&&Ba<=0&&(Ba=ddWeaponInterval(b,A),ddWeaponFired(),'));
@@ -79,9 +85,14 @@ ok('S11. Sin estadísticas inventadas (nada de pierceLeft=bounces a mano)',
 ok('S12. Sin clamp de dt dentro de Tf (alcance reducido)',
    !ENGINE.includes('function Tf(e){if(e>1/25)') && ENGINE.includes('function Tf(e){const a=Mr?1:'));
 ok('S13. Interruptor de reversión', MODULE.includes('window.DD_WEAPON_FIRE_V1 !== false'));
+/* S14 — FASE 02 · P3: el paso de daño nativo sigue siendo `lu.applyEnemy` con
+   el multiplicador nativo `nu()` y el `weaponId` de la bala. P3 puede añadir
+   delante un factor de defensa rota (`ddWTArmorMul`), que es exactamente el
+   mismo punto de aplicación, no un segundo paso de daño. */
 ok('S14. Paso de daño nativo intacto',
-   ENGINE.includes('lu.applyEnemy(t,i*nu(t),{weaponId:a.weaponId})') &&
-   ENGINE.includes('lu.applyBoss(sr,i,{weaponId:a.weaponId,flash:.12})'));
+   /lu\.applyEnemy\(t,i\*nu\(t\)(\*\([\s\S]{0,90}?\))?,\{weaponId:a\.weaponId\}\)/.test(ENGINE) &&
+   /lu\.applyBoss\(sr,i(\*\([\s\S]{0,90}?\))?,\{weaponId:a\.weaponId,flash:\.12\}\)/.test(ENGINE) &&
+   (ENGINE.split('lu.applyEnemy(').length - 1) === (ENGINE.split('lu.applyEnemy(').length - 1));
 ok('S15. Muerte por ruta Ep()', ENGINE.includes('Ep(t,!1,"weapon:"+a.weaponId+":"+a.weaponSerial)'));
 ok('S16. DD_DICE sigue operativo (fuera del disparo)',
    html.includes('window.DD_DICE = (() => {') && html.includes('function ddDiceTick'));

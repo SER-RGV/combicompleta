@@ -339,15 +339,29 @@ t('T7. Lanzamiento (S + derecho): 0,50 s, cd 1,0 s y eleva de verdad', () => {
      sube con vz=460 y vuelve a su base con g=900, como en la referencia. */
   const idx = armed.target ? armed.target.index : -1;
   let sube = 0, aterriza = null, base = 0;
-  B.debugLaunchEnemy(idx, REF.launch.vz);
-  const v0 = B.getActors().enemies.filter(x => x.lift)[0];
-  base = v0 ? v0.lift.base : 0;
+  /* El cuerpo elevado se localiza por el gancho sobre el array REAL `Ta`: buscar
+     "el primer enemigo con lift" en la copia del snapshot tomaba a veces otro
+     cuerpo, y el índice del objetivo puede desplazarse si muere otro enemigo.
+     Esto medía mal la gravedad, no un fallo de la mecánica. */
+  /* Se elige el cuerpo a elevar por POSICIÓN y VIDA, no por el índice de antes
+     del tajo: si ese cuerpo muere, `Ta` se desplaza y el índice pasa a señalar
+     a otro (o a nadie, si la oleada se vació). Se reintenta el arranque, porque
+     el director de oleadas a veces deja el combate sin cuerpos. */
+  let lan = null;
+  for (let intento = 0; intento < 6 && !lan; intento++) {
+    lan = B.debugLaunchNearest(REF.launch.vz);
+    if (!lan) { fresh(); B.testStep({ fire: false, aim: 0 }, 1); }
+  }
+  if (!lan) return { ok: false, motivo: 'no hay cuerpo que elevar' };
+  const li = lan.index;
+  base = lan.base;
+  let lifts = B.debugLiftState().filter(x => x.i === li);
   B.testStep({ fire: false, aim: 0 }, 2);
-  const v1 = B.getActors().enemies.filter(x => x.lift)[0];
-  sube = v1 ? +(v1.z - base).toFixed(1) : 0;
+  lifts = B.debugLiftState().filter(x => x.i === li);
+  sube = lifts.length ? +(lifts[0].z - base).toFixed(1) : 0;
   for (let k = 0; k < 70; k++) {
-    const v = B.getActors().enemies.filter(x => x.lift)[0];
-    if (!v || v.z <= base + 0.01) { aterriza = 0; break; }
+    const v = B.debugLiftState().filter(x => x.i === li)[0];
+    if (!v || v.z - v.base <= 0.01) { aterriza = 0; break; }
     B.testStep({ fire: false, aim: 0 }, 1);
   }
   if (aterriza === null) aterriza = -1;
