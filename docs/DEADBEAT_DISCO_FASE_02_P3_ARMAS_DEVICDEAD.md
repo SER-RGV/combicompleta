@@ -47,8 +47,8 @@ declarada*, no por nombre ni por parecido visual.
 | `afterimage` | 876, 2880‑2882, 2896‑2898 | `espejo` | **`c074_portal_gun`** | Imagen residual en la posición del disparo; dispara a los 0,32 s con 0,7× y desaparece | ✅ Transferido |
 | `armorBreak` | 858 (ficha) — **nunca leído** (ver §4) | `amen` | **`railgun`** | Rotura a los 3 impactos seguidos, 3 s de duración, ×1,5 al daño físico. **Intención declarada, no código existente** | ⚠️ Transferido con reserva documentada |
 | `ricochet`* | 843 (`ricochet: 1`) | `revolver` | ya existe (`bounces`) | No se toca: el máster ya lo tiene | — ya presente |
-| `mark`* | 840 (`mark: true`) | `pistola` | — | Sin equivalencia limpia; **no asignado** | — carencia declarada |
-| `bubble`* | 891 (ficha), 2908‑2911 (zona) | `pistola2` | — | Requiere un sistema de zonas que el máster no tiene; **no asignado** | — carencia declarada |
+| `mark`* | 840 (ficha), 3296‑3298, 3311‑3313 | `pistola` | — | Marca al objetivo y el siguiente disparo marcado hace ×1,3. Mecánica completa en la referencia; el máster no tiene estado de marca. **No asignado** | — carencia declarada |
+| `bubble`* | 882 (ficha), 2907‑2910, 3276‑3281 | `pistola2` | — | Zona de radio 150 y 3,2 s que anula proyectiles enemigos. Completa en la referencia; el máster no tiene zonas persistentes. **No asignado** | — carencia declarada |
 
 \* Comportamientos observados durante la inspección pero **fuera del encargo de
 P3**; se listan para que la carencia quede declarada y no se lea como olvido.

@@ -139,7 +139,7 @@ estado (`ye.melee71`). Interruptor de reversión completo: `window.DD_MELEE_V1 =
 | **P0** | Correcciones válidas del máster | Conservado |
 | **P1** | Disparo: cadencia, balística, impacto, recompensa | Conservado (51/51) |
 | **P2** | Cuerpo a cuerpo: combo de 3, estocada, lanzamiento, elevación, retroceso, `atkSlow`, esquiva de la referencia, Resonancia, disparador de animación | **Ejecutado** (10/10) |
-| **P3** | Armas de fuego de la referencia: `burst`/`burstGap`, `continuous` + `heat`, `rocket`/`dot2`, `echo`, `afterimage`, `armorBreak`, `bubble`. Se implementan sobre `ddWeaponTrigger` y las 121 armas existentes, **sin importar** `DD.WEAPONS` (el arsenal del máster no se reduce) | Pendiente |
+| **P3** | Armas de fuego de la referencia: `burst`/`burstGap`, `continuous` + `heat`, `rocket`/`dot2`, `echo`, `afterimage`, `armorBreak`, `bubble`. Se implementan sobre `ddWeaponTrigger` y las 121 armas existentes, **sin importar** `DD.WEAPONS` (el arsenal del máster no se reduce) | **Ejecutado** (28/28) — ver §8 |
 | **P4** | Enemigos de la referencia: `chaser` con `lunge`, `ranged` con `shotDmg`, `tank` con `armored`, `circler`, `pauser`. Se mapean a los tipos del máster (`sprinter`, `speaker`, `tank`, `dancer`) **sin tocar** Residentes, IDs, vida ni secuencia `Ao` | Pendiente |
 | **P5** | Jefes de la referencia: `soberanos` con `radius`, `color`, `weapon` y fases. Se transfiere la **estructura de fases** a los Residentes existentes | Pendiente |
 | **P6** | Presentación de combate de la referencia: textos de daño a 60 u de altura, partículas por golpe, estela de la esquiva, aviso de estilo | Pendiente (reutiliza `vs/Tp/Cs/es`) |
@@ -184,7 +184,8 @@ el valor de la referencia cambia, más una entrada en este mismo informe.
 | `tools/qa/p1_boot_engine.js` | **17/17** | arranque del motor, cadencia real, bala, impacto, muerte y recompensa, equipar por la puerta del motor, bocajarro |
 | `tools/qa/p1_weapon_fire.js` | **51/51** | disparo, dispersión, sinergias, retroceso |
 | `tools/qa/p2_devicdead_combat.js` | **10/10** | combo de 3, ventana de 0,5 s, estocada, lanzamiento y elevación, esquiva, Resonancia, reversión, no convivencia con el arma de fuego |
-| Compilación de los 32 bloques `<script>` | **32/32 sin error** | `node --check` por bloque |
+| `tools/qa/p3_devicdead_weapons.js` | **28/28** | ráfagas, calor y sobrecalentamiento, cohetes y `dot2`, eco, afterimage, rotura de defensa, integración y fidelidad contra la referencia |
+| Compilación de los 32 bloques `<script>` (31 ejecutables + 1 `text/plain`) | **31/31 ejecutables sin error** | `node --check` por bloque |
 
 Reproducir:
 
@@ -192,9 +193,83 @@ Reproducir:
 node tools/qa/p1_boot_engine.js
 node tools/qa/p1_weapon_fire.js
 node tools/qa/p2_devicdead_combat.js
+node tools/qa/p3_devicdead_weapons.js
 ```
 
 ## Anexo B · Estado de la fase
 
-FASE 02 **no se cierra**: P2 está transferido y medido, P3–P7 siguen abiertos.
-FASE 03 **no se ha iniciado**.
+FASE 02 **no se cierra**: P1, P2 y P3 están transferidos y medidos; P4–P7 siguen
+abiertos. FASE 03 **no se ha iniciado**.
+
+| Bloque | Estado |
+|---|---|
+| P1 · disparo | Cerrado y validado (17/17 + 51/51) |
+| P2 · cuerpo a cuerpo | Cerrado y validado (10/10) |
+| P3 · comportamientos de arma | Cerrado y validado (28/28) |
+| P4 · arquetipos enemigos | No iniciado |
+| P5 · fases de los Soberanos | No iniciado |
+| P6 · presentación de combate | No iniciado |
+| P7 · validación en navegador real | No iniciado |
+
+---
+
+## 8. P3 · Comportamientos de arma (cierre)
+
+Informe completo, con la trazabilidad línea a línea de la referencia y los
+criterios de aceptación uno a uno: **`docs/DEADBEAT_DISCO_FASE_02_P3_ARMAS_DEVICDEAD.md`**.
+Esta sección resume lo que cambia aquí arriba y lo que queda declarado.
+
+### 8.1 Correspondencias aplicadas
+
+| Rasgo | Referencia | Arma del máster | Valores |
+|---|---|---|---|
+| `burst` + `burstGap` | 858 / 2861 / 2783 | `m16` | 3 disparos, hueco 0,05 s |
+| `continuous` + `heat` | 852 / 2925‑2947 | `flamer` | +9 por tick, tope 100, sobrecalentamiento 1,2 s, daño 0,16×, cadencia 0,08 |
+| `rocket` + `dot2` | 864 / 3318 / 3282‑3295 | `c041_lanzacohetes`, `c042_lanzagranadas` | radio 100, 0,7×, pulso 26 a 0,45 s en radio 80 |
+| `echo` | 870 / 2899‑2923 | `c083_clonador` | vida 0,7 s, cadencia 0,14 s, 0,5×, últimos 3 disparos |
+| `afterimage` | 876 / 2880‑2898 | `c074_portal_gun` | 0,32 s, 0,7× |
+| `armorBreak` | 858 (declarado, **nunca leído**) | `railgun` | 3 impactos, 3 s, ×1,5 físico |
+
+### 8.2 Dos adaptaciones, declaradas
+
+1. **`echo`** — en la referencia nace en `onReloadComplete()`. El máster no tiene
+   recarga ni munición (las 34 apariciones de `clip` son `ctx.clip()` del canvas),
+   así que se dispara **al cerrar la ráfaga** (`stopGap` 0,14 s). Se conserva la
+   causa funcional (dejar de disparar) y el efecto (repetir los últimos 3). No se
+   introduce un cargador: habría cambiado la cadencia de las 121 armas.
+2. **`armorBreak`** — en `reference/devidead.html` el flag aparece **una sola vez**
+   (línea 858, en la ficha de `amen`) y **ningún punto del código lo lee**. Es un
+   flag muerto. Se implementó la **intención declarada** en la ficha (3 impactos
+   seguidos → defensa rota 3 s → ×1,5 al daño físico, aplicado en el punto nativo
+   `lu.applyEnemy`/`lu.applyBoss`). **No se presenta como fidelidad literal**, y la
+   prueba V2 de la suite vigila si la referencia empieza a leerlo de verdad.
+
+### 8.3 Carencias declaradas (fuera del encargo de P3, no asignadas)
+
+Detectadas al inspeccionar la referencia, sin equivalencia limpia en el máster.
+Se dejan escritas para que no se lean como olvido:
+
+| Rasgo | Arma DEVICDEAD | Qué hace en la referencia (verificado) | Por qué no se asigna |
+|---|---|---|---|
+| `mark` | `pistola` (840) | marca al enemigo (`e.marked`, 3298) y el **siguiente** disparo marcado hace ×1,3 (3296); igual sobre el jefe (3311/3313) | el máster no tiene estado de marca por objetivo; mapearlo añade un estado nuevo con temporizador propio. **Mecanismo completo y funcional en la referencia**: es una carencia real del máster, no un flag muerto |
+| `bubble` | `pistola2` (882) | al disparar crea una zona de radio 150 y 3,2 s (2908) que **anula los proyectiles enemigos** que la cruzan (3279) | requiere un sistema de zonas persistentes que el máster no tiene. También completo en la referencia |
+| `ricochet` | `revolver` (840) | rebote de proyectiles | **ya existe** en el máster (`bounces`): no se duplica |
+
+Las tres quedan **fuera del encargo de P3** (los seis comportamientos pedidos) y
+no asignadas. `mark` y `bubble` son candidatas naturales a P4/P6: ambas son
+mecánicas reales que DEVICDEAD implementa por completo.
+
+### 8.4 Defecto real del motor corregido
+
+El cohete llamaba a `ddWTRocketHit(a)` en el **primer fotograma**, detonando a
+~80 px de la boca del arma. Ahora detona al impactar o al expirar. Verificado: la
+explosión pasa de `x=1330,3` a `x=1392,3` sobre una diana a 1400.
+
+### 8.5 Estado
+
+- Suites: P1 17/17 · P1 51/51 · P2 10/10 · P3 28/28 · 31/31 bloques compilan.
+- Arsenal: **121 armas antes y después**, ninguna eliminada ni renombrada.
+- Reversión: `window.DD_WEAPON_TRAITS_V1 = false`.
+- **Validación visual en navegador: NO realizada** (el entorno no tiene navegador).
+- Commits: `d2ea07a` (P3) y `a0accc0` (hash en el informe), empujados a
+  `arena/cc4231e7-combicompleta`.
