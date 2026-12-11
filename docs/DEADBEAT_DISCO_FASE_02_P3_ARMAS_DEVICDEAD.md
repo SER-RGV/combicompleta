@@ -70,6 +70,29 @@ inventar una mecánica. Ningún arma perdió identidad, nombre ni estadística: 
 | `tools/qa/p1_weapon_fire.js` | 2 aserciones reescritas (S3, S14) | **Dependencia técnica demostrable** (ver abajo) |
 | `tools/qa/p2_devicdead_combat.js` | T7 medida sobre el array real | **Corrección de runner intermitente** (ver §5.3) |
 
+### 3.1 Ubicación de la suite: `tools/qa/` y no `tests/`
+
+El encargo pedía la suite en `tests/p3_devicdead_weapons.js`. Se ha colocado en
+`tools/qa/p3_devicdead_weapons.js`, junto a las suites ya validadas de P1 y P2
+(`p1_boot_engine.js`, `p1_weapon_fire.js`, `p2_devicdead_combat.js`). Motivos:
+
+1. **El repositorio no tiene carpeta `tests/`**: no existe, no hay runner de
+   pruebas (ni Jest, ni Mocha, ni `package.json`), y las tres suites anteriores
+   viven en `tools/qa/` invocándose con `node <fichero>`.
+2. **La suite P3 no es independiente de las otras**: reutiliza el mismo arnés de
+   carga del entregable (extracción de los 32 bloques `<script>`, stubs de DOM y
+   canvas) y las mismas utilidades que P1/P2. Separarla en una carpeta distinta
+   obligaría a duplicar ese arnés o a un `require` cruzado entre directorios.
+3. **El criterio de cierre del proyecto** (fijado en el informe de consolidación,
+   §6) es «una prueba reproducible en `tools/qa/` que falle si el valor de la
+   referencia cambia». Poner P3 en otro sitio rompería la convención que ya
+   siguen P1 y P2.
+
+**Coste de la decisión:** el nombre del fichero es exactamente el pedido
+(`p3_devicdead_weapons.js`), lo único que cambia es el directorio. Si se prefiere
+`tests/`, basta mover el fichero y actualizar las cuatro líneas de invocación de
+este informe; no hay ninguna ruta absoluta ni configuración que dependa de él.
+
 **Nota de reconstrucción de historia.** La rama de trabajo local había quedado
 apuntando a `0133b3a` (el *checkout* estaba hecho desde `main`) mientras el
 remoto ya tenía P1 y P2 (`dde7024`). El árbol de trabajo sí contenía P1+P2+P3.
@@ -82,7 +105,7 @@ reescrito ningún commit publicado.
 
 | Archivo | Contenido |
 |---|---|
-| `tools/qa/p3_devicdead_weapons.js` | Suite P3: 28 pruebas, 762 líneas |
+| `tools/qa/p3_devicdead_weapons.js` | Suite P3: 28 pruebas, ~780 líneas (ubicación justificada en §3.1) |
 | `docs/DEADBEAT_DISCO_FASE_02_P3_ARMAS_DEVICDEAD.md` | Este informe |
 
 **Por qué se tocó P1.** S3 y S14 comprobaban la **cadena literal** de dos líneas
