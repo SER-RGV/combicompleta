@@ -249,11 +249,16 @@ module.exports = {
     return {
       results,
       /* `t` es un ASERTO: la prueba decide con `ok`. */
+      /* Un aserto puede ser PASS, FAIL o SKIP. SKIP NO es PASS: significa
+         "la comparacion no se pudo hacer" y se cuenta aparte, para que una
+         prueba no ejecutada no se confunda nunca con una superada (I-3 de la
+         auditoria P4.5). Un SKIP no bloquea `report()` pero SI se declara. */
       t(name, fn) {
         let res, err = null;
         try { res = fn(); } catch (e) { err = String(e && e.message).slice(0, 220); }
+        const skip = !err && !!res && res.skip === true;
         const ok = !err && !!res && res.ok === true;
-        results.push({ name, ok, res: err ? 'ERR ' + err : res });
+        results.push({ name, ok, skip, res: err ? 'ERR ' + err : res });
       },
       /* `mide` es una MEDICIÓN: publica números y no falla por ellos. Un banco
          de balanza que se pone en rojo porque el juego es difícil no mide nada;
@@ -265,18 +270,22 @@ module.exports = {
       },
       report() {
         console.log('\n=== ' + nombre + ' ===');
-        let bad = 0;
+        let bad = 0, saltados = 0;
         for (const r of results) {
-          if (!r.ok) bad++;
-          console.log((r.ok ? (r.measure ? 'MED  ' : 'PASS ') : 'FAIL ') + r.name);
+          if (r.skip) saltados++;
+          else if (!r.ok) bad++;
+          console.log((r.skip ? 'SKIP ' : r.ok ? (r.measure ? 'MED  ' : 'PASS ') : 'FAIL ') + r.name);
           console.log('      ' + JSON.stringify(r.res));
         }
         const bloqueos = loadReport.filter(x => x.ok === false);
         console.log('\nbloques que no cargan: ' + bloqueos.length + (bloqueos.length ? ' ' + JSON.stringify(bloqueos) : ''));
-        const asertos = results.filter(r => !r.measure);
-        const meds = results.filter(r => r.measure);
+        /* Los SKIP se excluyen del numerador y del denominador de asertos y se
+           informan aparte, para no inflar el resultado. */
+        const asertos = results.filter(r => !r.measure && !r.skip);
+        const meds = results.filter(r => r.measure && !r.skip);
         console.log('asertos ' + (asertos.length - asertos.filter(r => !r.ok).length) + '/' + asertos.length +
-                    ' · mediciones ' + meds.filter(r => r.ok).length + '/' + meds.length);
+                    ' · mediciones ' + meds.filter(r => r.ok).length + '/' + meds.length +
+                    (saltados ? ' · SKIP ' + saltados : ''));
         console.log(((bad === 0 && bloqueos.length === 0 ? 'PASS' : 'FAIL')));
         return bad === 0 && bloqueos.length === 0;
       }

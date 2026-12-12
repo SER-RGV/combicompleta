@@ -1,0 +1,13 @@
+{
+  "_que_es": "Linea base de A3 (P4.1) extraida del commit 0133b3a, el commit del que parte P4.1. Existe para que A3 pueda comprobarse fuera de un clon git: antes leia la base con `git show` y, sin metadatos, devolvia base:null y un falso resultado de 25/26. Esta referencia es verificable contra el propio commit y no se puede editar sin que la validacion lo detecte.",
+  "_como_se_regenera": "node tools/qa/p41_a3_base.js --regen  (exige un clon git con el commit 0133b3a y FALLA si los valores calculados no coinciden con los guardados; nunca reescribe a ciegas)",
+  "commit": "0133b3aae868ee4c10fd4d0cd575c75c8538bf88",
+  "archivo": "DEADBEAT24.html",
+  "archivoBytes": 24922588,
+  "archivoSha256": "13193ab5ef7e91462f7a6ac3fb90d37205a1f64049b9ad69744f8ee89e34f360",
+  "bloque": 5,
+  "bloqueLongitud": 1778167,
+  "bloqueSha256": "395a328a36c891cec6aee5164dcf830d59747c47903a424b6249929f5f275cce",
+  "mark": 10,
+  "bubble": 3
+}
