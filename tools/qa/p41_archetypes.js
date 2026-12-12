@@ -60,26 +60,36 @@ t('A2. Un solo despachador de IA: los arquetipos se enganchan dentro de eu()', (
 
 t('A3. mark y bubble intactos respecto al commit del que parte P4.1', () => {
   /* Contar el documento entero mezcla CSS y texto y no mide nada, así que se
-     acota al bloque del motor. La línea base NO se escribe a mano: se lee del
-     propio repositorio en el commit base. Así la prueba sigue siendo válida
-     aunque el motor cambie de sitio el código por otra razón. */
-  const { execSync } = require('child_process');
+     acota al bloque del motor. La línea base NO se escribe a mano ni se toma
+     del motor actual: sale de `data/p41_a3_baseline.json`, extraído del commit
+     `0133b3a` y validado contra él (I-3 de la auditoría P4.5).
+
+     Antes se leía ese commit con `git show` desde aquí. Fuera de un clon git la
+     lectura fallaba, la base quedaba en `null` y la prueba se apagaba sola
+     dando 25/26 sin explicar nada. Ahora hay tres estados posibles y se
+     distinguen siempre:
+       PASS — comparación hecha y superada.
+       FAIL — comparación hecha y fallida (hay diferencia real).
+       SKIP — imposible comparar: no hay línea base verificable. NUNCA se
+              cuenta como PASS ni se disfraza de ella.
+     La base puede venir del commit (si hay git y el sha256 cuadra) o del
+     fichero versionado; `fuente` dice cuál en cada ejecución. */
   const eng = blocks[5] ? blocks[5].src : '';
   const count = (txt, w) => (txt.match(new RegExp('\\b' + w + '\\b', 'g')) || []).length;
-  let base = null;
-  try {
-    const raw = execSync('git show 0133b3aae868ee4c10fd4d0cd575c75c8538bf88:DEADBEAT24.html',
-      { cwd: ROOT, maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' });
-    const b = [];
-    const r2 = /<script([^>]*)>/g; let m2;
-    while ((m2 = r2.exec(raw))) {
-      const end = raw.indexOf('</script>', m2.index + m2[0].length);
-      if (end >= 0) b.push(raw.slice(m2.index + m2[0].length, end));
-    }
-    base = { mark: count(b[5], 'mark'), bubble: count(b[5], 'bubble') };
-  } catch (e) { base = null; }
-  const now = { mark: count(eng, 'mark'), bubble: count(eng, 'bubble') };
-  return { ahora: now, base, ok: !!base && now.mark === base.mark && now.bubble === base.bubble };
+  const ahora = { mark: count(eng, 'mark'), bubble: count(eng, 'bubble') };
+
+  const lb = require('./p41_a3_base.js').lineaBase();
+  if (!lb.ok) {
+    /* Sin base verificable NO se puede afirmar nada: SKIP declarado. */
+    return { skip: true, ahora, base: null, motivo: lb.motivo,
+             esperado: 'PASS si hay base verificable, FAIL si difiere; esto es SKIP' };
+  }
+  const ok = ahora.mark === lb.base.mark && ahora.bubble === lb.base.bubble;
+  return {
+    ahora, base: lb.base, fuente: lb.fuente, verificado: lb.verificado, ok,
+    /* Se publica el detalle de la comparación para que un FAIL sea accionable. */
+    diferencia: ok ? null : { mark: ahora.mark - lb.base.mark, bubble: ahora.bubble - lb.base.bubble }
+  };
 });
 
 /* ================= B. APARICIÓN Y VIDA ================================== */
