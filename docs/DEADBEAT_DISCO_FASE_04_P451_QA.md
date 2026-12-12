@@ -160,7 +160,27 @@ de alcance: se documenta, no se toca.
 
 ---
 
-## 6. Archivos
+## 6. Cómo llega esta corrección al PR #3
+
+El PR #3 compara `arena/p45-shooter-integration` con `main`. GitHub **no permite
+cambiar la rama de origen de un PR** (`gh pr edit` sólo expone `--base`; la API
+rechaza el `head` sin error explícito), y esta fase prohíbe hacer `push` sobre
+`arena/p45-shooter-integration` con trabajo nuevo.
+
+Por eso la entrega es en dos piezas, sin tocar nada más:
+
+- **PR #4** — `arena/p451-qa-cleanup` → `arena/p45-shooter-integration`.
+  Contiene exactamente el commit `ec8a978` (+385/−41, seis archivos).
+- **PR #3** — sigue `arena/p45-shooter-integration` → `main`, sin tocar.
+  Cuando #4 se fusione (con la estrategia que elija el usuario), su HEAD pasa a
+  incluir `ec8a978` y el PR #3 arrastra la corrección automáticamente.
+
+Ningún merge se ha hecho en esta fase: #4 queda abierto para que la decisión de
+fusionar siga siendo del usuario.
+
+---
+
+## 7. Archivos
 
 | Archivo | Cambio | Clase |
 |---|---|---|
