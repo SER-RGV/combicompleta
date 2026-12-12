@@ -276,6 +276,20 @@ En la adaptación, todas las frases se pasan por el render seguro de `DD_UI` (te
 
 ## 6. Matriz de integración de devidead
 
+> **REVOCADO PARCIALMENTE — 2026-12-10, FASE 02 (corrección de alcance).**
+> La instrucción vigente del usuario es **recuperar la jugabilidad de DEVICDEAD**, no
+> meramente su vocabulario de patrones. Por tanto quedan **sin efecto** las
+> exclusiones de esta tabla que prohibían portar:
+> - «armas, balística, escalado de daño» (`no importar armas, balística, escalado de daño`),
+> - «velocidades/tiempos de dash (`820 u/s`, `900 u/s`)» al protagonista,
+> - «invulnerabilidad distinta de los i-frames master».
+>
+> Lo que **sigue vigente**: no reemplazar los diez Residentes ni sus IDs, vida,
+> velocidad y secuencia `Ao`; no duplicar escudos, adds, daño ni oleadas por un
+> wrapper externo; no introducir colisiones de suelo/cámara nuevas; todo ataque
+> enemigo debe seguir avisando antes de dañar. La transferencia efectiva y su
+> matriz están en `DEADBEAT_DISCO_FASE_02_TRANSFERENCIA_DEVICDEAD.md`.
+
 Devidead aporta **vocabulario de diseño de patrones**, no un juego paralelo. El master sigue decidiendo IA, tiempo, impactos, colisiones, cámara, armas, vida, dificultad, entradas y guardados.
 
 | Aporte observado en devidead | Uso permitido en el master | Exclusión explícita |
