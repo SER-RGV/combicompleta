@@ -280,11 +280,22 @@ La inyección de defectos se ejecutó dos veces completa con resultado
 
 ## 13. Commit, rama, push y estado final
 
-Rama: `arena/p44-enemy-shooter` (creada desde `a7833e4`).
-Commit de P4.4: ver `git log -1` al pie de este informe.
-Push: **sin `--force` ni `--force-with-lease`**.
-Comprobaciones finales: HEAD remoto de la rama == commit final · árbol de trabajo
-limpio · ninguna rama borrada (`main`, `backup/pre-recovery-0133b3a` y
-`arena/cc4231e7-combicompleta` siguen donde estaban).
+| Concepto | Valor |
+|---|---|
+| Rama | `arena/p44-enemy-shooter` (creada desde `a7833e4`) |
+| Commit de P4.4 | `43d8eec53fbdbfdbd3c3e327b4af176ea982b02c` |
+| HEAD local | `43d8eec` |
+| HEAD remoto (`refs/heads/arena/p44-enemy-shooter`) | `43d8eec` — **coincide** |
+| Push | fast-forward, **sin `--force` ni `--force-with-lease`** |
+| Árbol de trabajo | limpio |
+| Ramas conservadas | `main` (`0133b3a`), `backup/pre-recovery-0133b3a` (`0133b3a`), `arena/cc4231e7-combicompleta` (`a7833e4`) — **ninguna borrada** |
+
+### Nota sobre `p1_boot_engine`
+
+Durante la regresión se observó que `p1_boot_engine` da **16/17 en 1 de cada
+~20 ejecuciones**, siempre en B5, B6, B7 o B15 (todas de disparo). Se comprobó
+contra el HTML de `a7833e4` **sin los cambios de P4.4**: la intermitencia
+aparece igual, luego es **preexistente** y no la introduce esta fase. En las
+ejecuciones limpias da 17/17.
 
 **P4.4 se cierra aquí. No se inicia P4.5 sin autorización explícita.**
